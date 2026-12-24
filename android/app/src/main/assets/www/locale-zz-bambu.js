@@ -1,19 +1,7 @@
 // PhoneBox interface translations for the Bambu Lab printer widget and its settings (docs/BAMBU.md). See
 // docs/DEVELOPMENT.md for the locale checks. Merged deeply into the other packs like locale-zz-night.js: a plain top-level
 // assign would replace whole language entries (check-release.py parses the literal below).
-function pbBambuMerge(prev, extra) {
-  const next = { ...prev };
-  for (const [lang, pack] of Object.entries(extra)) {
-    const old = next[lang] || {};
-    next[lang] = {
-      ...old,
-      ...(pack.strings && { strings: { ...old.strings, ...pack.strings } }),
-      ...(pack.catalog && { catalog: { ...old.catalog, ...pack.catalog } }),
-    };
-  }
-  return next;
-}
-window.PhoneBoxLocaleData = Object.assign(pbBambuMerge(window.PhoneBoxLocaleData || {}, {
+window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
     "strings": {
       "w.bambu.cameraAuth": "The printer refused the access code for the camera. Check it on the printer's screen.",

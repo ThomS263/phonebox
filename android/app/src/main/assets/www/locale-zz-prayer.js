@@ -1,19 +1,6 @@
 // PhoneBox interface translations for the offline Prayer times widget. See docs/DEVELOPMENT.md for locale checks.
 // Merged deeply into the other packs (check-release.py parses the JSON literal below).
-function pbPrayerMerge(prev, extra) {
-  const next = { ...prev };
-  for (const [lang, pack] of Object.entries(extra)) {
-    const old = next[lang] || {};
-    next[lang] = {
-      ...old,
-      ...(pack.strings && { strings: { ...old.strings, ...pack.strings } }),
-      ...(pack.catalog && { catalog: { ...old.catalog, ...pack.catalog } }),
-      ...(pack.panel && { panel: { ...old.panel, ...pack.panel } }),
-    };
-  }
-  return next;
-}
-window.PhoneBoxLocaleData = Object.assign(pbPrayerMerge(window.PhoneBoxLocaleData || {}, {
+window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "tr": {
     "panel": {
       "Prayer times": "Namaz vakitleri",

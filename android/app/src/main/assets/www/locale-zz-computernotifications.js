@@ -1,18 +1,6 @@
 // PhoneBox interface translations for the Computer system notifications feature.
 // See docs/DEVELOPMENT.md for the locale checks. Merged deeply into the other packs like locale-zz-night.js.
-function pbComputerNotificationsMerge(prev, extra) {
-  const next = { ...prev };
-  for (const [lang, pack] of Object.entries(extra)) {
-    const old = next[lang] || {};
-    next[lang] = {
-      ...old,
-      ...(pack.strings && { strings: { ...old.strings, ...pack.strings } }),
-      ...(pack.catalog && { catalog: { ...old.catalog, ...pack.catalog } }),
-    };
-  }
-  return next;
-}
-window.PhoneBoxLocaleData = Object.assign(pbComputerNotificationsMerge(window.PhoneBoxLocaleData || {}, {
+window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
     "strings": {
       "computerNotifications.more": "{n} more from {app}",

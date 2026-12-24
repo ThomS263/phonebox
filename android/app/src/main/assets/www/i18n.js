@@ -14503,7 +14503,7 @@
       "No rate data": "沒有匯率資料",
     },
   };
-  for (const [lang, entries] of Object.entries(FX_CATALOG)) CATALOG[lang] = { ...CATALOG[lang], ...entries };
+  for (const [lang, entries] of Object.entries(FX_CATALOG)) CATALOG[lang] = Object.assign(CATALOG[lang] || {}, entries);
 
 
   const PANEL = {
@@ -15819,7 +15819,7 @@
     }
   };
   for (const [lang, entries] of Object.entries(WATER_CATALOG)) {
-    CATALOG[lang] = { ...CATALOG[lang], ...entries };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, entries);
   }
 
   // Next alarm widget (widgets/time.js): the phone's next Clock alarm
@@ -16186,14 +16186,14 @@
     }
   };
   for (const [lang, data] of Object.entries(ALARM_STRINGS)) {
-    CATALOG[lang] = { ...CATALOG[lang], ...data.catalog };
-    PANEL[lang] = { ...PANEL[lang], ...data.panel };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, data.catalog);
+    PANEL[lang] = Object.assign(PANEL[lang] || {}, data.panel);
   }
 
   for (const [lang, data] of Object.entries(LOCALE_DATA)) {
-    if (data.strings) STRINGS[lang] = { ...STRINGS[lang], ...data.strings };
-    if (data.catalog) CATALOG[lang] = { ...CATALOG[lang], ...data.catalog };
-    if (data.panel) PANEL[lang] = { ...PANEL[lang], ...data.panel };
+    if (data.strings) STRINGS[lang] = Object.assign(STRINGS[lang] || {}, data.strings);
+    if (data.catalog) CATALOG[lang] = Object.assign(CATALOG[lang] || {}, data.catalog);
+    if (data.panel) PANEL[lang] = Object.assign(PANEL[lang] || {}, data.panel);
   }
 
   // Home Assistant voice, Tap to talk: only these new keys and catalog texts are added.
@@ -16728,7 +16728,7 @@
     }
   };
   for (const [lang, entries] of Object.entries(STOCK_CATALOG)) {
-    CATALOG[lang] = { ...CATALOG[lang], ...entries };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, entries);
     if (STRINGS[lang]) {
       STRINGS[lang]['s.stocks.title'] = entries['Stock watchlist'];
       STRINGS[lang]['s.stocks.symbols'] = entries['Symbols (one per line, up to 20)'];
@@ -16991,7 +16991,7 @@
     "zh-Hant": "允許在手機上審批 WorkBuddy 請求"
   };
   for (const [lang, label] of Object.entries(WORKBUDDY_APPROVAL_LABEL)) {
-    CATALOG[lang] = { ...CATALOG[lang], 'Allow WorkBuddy approvals on the phone': label };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { 'Allow WorkBuddy approvals on the phone': label });
   }
   const VIBE_APPROVAL_LABEL = {
     "tr": "Vibe onaylarına telefonda izin ver",
@@ -17020,7 +17020,7 @@
     "zh-Hant": "允許在手機上審批 Vibe 請求"
   };
   for (const [lang, label] of Object.entries(VIBE_APPROVAL_LABEL)) {
-    CATALOG[lang] = { ...CATALOG[lang], 'Allow Vibe approvals on the phone': label };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { 'Allow Vibe approvals on the phone': label });
   }
   const WORKBUDDY_HISTORY_LABEL = {
     "tr": "WorkBuddy geçmişi",
@@ -17049,7 +17049,7 @@
     "zh-Hant": "WorkBuddy 記錄"
   };
   for (const [lang, label] of Object.entries(WORKBUDDY_HISTORY_LABEL)) {
-    CATALOG[lang] = { ...CATALOG[lang], 'WorkBuddy history': label };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { 'WorkBuddy history': label });
   }
   // The edition filter and the badge it badges with (Step 3, #1979): the sessions
   // widget's three filter buttons and the Global edition's row badge. Labels follow
@@ -17294,7 +17294,7 @@
     }
   };
   for (const [lang, entries] of Object.entries(GUBA_CATALOG)) {
-    CATALOG[lang] = { ...CATALOG[lang], ...entries };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, entries);
   }
   // The Slack widget and its settings (docs/SLACK.md), in every language. "Slack" is a name and stays as it is; "desc" and
   // "text" and "toast" are the widget's description and options in the catalog.
@@ -17677,7 +17677,7 @@
   };
   for (const [lang, { desc, text, toast, ...strings }] of Object.entries(SLACK_I18N)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, strings, { 's.slack.title': 'Slack', 'w.slack.title': 'Slack' });
-    if (desc) CATALOG[lang] = { ...CATALOG[lang], Slack: 'Slack', [SLACK_DESC]: desc, [SLACK_TEXT]: text, [SLACK_TOAST]: toast };
+    if (desc) CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Slack: 'Slack', [SLACK_DESC]: desc, [SLACK_TEXT]: text, [SLACK_TOAST]: toast });
   }
   const reminderKeys = ['s.battery.reminders', 's.battery.reminderAutoDismiss',
     'battery.reminder.plug', 'battery.reminder.unplug', 'battery.reminder.snooze', 'battery.reminder.mute'];
@@ -17777,7 +17777,7 @@
   };
   for (const [lang, [hint, key, removeKey]] of Object.entries(ollamaHint)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, { 's.quotas.ollamaHint': hint, 's.quotas.ollamaKey': key, 's.quotas.ollamaRemoveKey': removeKey });
-    CATALOG[lang] = { ...CATALOG[lang], Ollama: 'Ollama' };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Ollama: 'Ollama' });
   }
   // Z.ai quotas: the hint under Settings > AI quotas & CodexBar, and the provider name in the widget catalog
   // (a product name, the same in every language).
@@ -17810,12 +17810,12 @@
 
   for (const [lang, [hint, key, removeKey]] of Object.entries(zaiHint)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, { 's.quotas.zaiHint': hint, 's.quotas.zaiKey': key, 's.quotas.zaiRemoveKey': removeKey });
-    CATALOG[lang] = { ...CATALOG[lang], 'Z.ai': 'Z.ai' };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { 'Z.ai': 'Z.ai' });
   }
   // OpenCode in the widgets' Providers lists (#1613): a product name, the same in every language.
-  for (const lang of Object.keys(STRINGS)) CATALOG[lang] = { ...CATALOG[lang], OpenCode: 'OpenCode' };
+  for (const lang of Object.keys(STRINGS)) CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { OpenCode: 'OpenCode' });
   // Kilo in the widgets' Providers lists (#1964): a product name, the same in every language.
-  for (const lang of Object.keys(STRINGS)) CATALOG[lang] = { ...CATALOG[lang], Kilo: 'Kilo' };
+  for (const lang of Object.keys(STRINGS)) CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Kilo: 'Kilo' });
 
   // MiniMax quotas: the hint under Settings > AI quotas & CodexBar, and the provider name in the widget catalog
   // (a product name, the same in every language).
@@ -17849,12 +17849,12 @@
 
   for (const [lang, [hint, key, removeKey]] of Object.entries(minimaxHint)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, { 's.quotas.minimaxHint': hint, 's.quotas.minimaxKey': key, 's.quotas.minimaxRemoveKey': removeKey });
-    CATALOG[lang] = { ...CATALOG[lang], MiniMax: 'MiniMax' };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { MiniMax: 'MiniMax' });
   }
 
   // Command Code quotas: the provider's name in the widget catalog (a product name, the same in every language).
   for (const lang of Object.keys(STRINGS)) {
-    CATALOG[lang] = { ...CATALOG[lang], 'Command Code': 'Command Code' };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { 'Command Code': 'Command Code' });
   }
   // The quota card's labels for Ollama's limits: a legacy plan's Session, and a current plan's Monthly credits
   // (Monthly is the label Grok's monthly credit window uses too), and a current plan's subtitle, the dollars left.
@@ -17869,7 +17869,7 @@
     ar: ['الجلسة', 'شهري', 'متبقٍ ${n}', 'تم الشراء ${n}'], fa: ['نشست', 'ماهانه', '${n} باقی‌مانده', '${n} خریداری‌شده'], 'zh-Hant': ['工作階段', '每月', '剩餘 ${n}', '已購買 ${n}'],
   };
   for (const [lang, [session, monthly, left, purchased]] of Object.entries(quotaLabels)) {
-    PANEL[lang] = { ...PANEL[lang], Session: session, Monthly: monthly, '${n} left': left, 'Purchased ${n}': purchased };
+    PANEL[lang] = Object.assign(PANEL[lang] || {}, { Session: session, Monthly: monthly, '${n} left': left, 'Purchased ${n}': purchased });
   }
 
   // Open on phone: the arrow that lists the connected phones, and the line under the list while none is ticked (#1320)
@@ -18027,7 +18027,7 @@
     'zh-Hant': ['Kbps', 'Mbps', 'Gbps', 'bps'],
   };
   for (const [lang, [kilo, mega, giga, bit]] of Object.entries(networkBitUnits)) {
-    PANEL[lang] = { ...PANEL[lang], Kbps: kilo, Mbps: mega, Gbps: giga, bps: bit };
+    PANEL[lang] = Object.assign(PANEL[lang] || {}, { Kbps: kilo, Mbps: mega, Gbps: giga, bps: bit });
   }
 
   delete window.PhoneBoxLocaleData;
@@ -18219,7 +18219,7 @@
       's.basalt.title': s.title, 's.basalt.hint': s.hint, 's.basalt.key': s.key,
       's.basalt.url': url, 's.basalt.refresh': refresh, 's.basalt.keyRemove': keyRemove,
     });
-    CATALOG[lang] = { ...CATALOG[lang], Basalt: 'Basalt', [BASALT_DESC]: s.desc };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Basalt: 'Basalt', [BASALT_DESC]: s.desc });
     // Four of this card's literals are shared with other widgets (In flight, CPU, Loading…, Active) and keep
     // the translation their first widget established; this card's own literals fill the gaps in place.
     if (lang !== 'en') {
@@ -18385,7 +18385,7 @@
 
   for (const [lang, hint] of Object.entries(clineHint)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, { 's.quotas.clineHint': hint });
-    CATALOG[lang] = { ...CATALOG[lang], Cline: 'Cline' };
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Cline: 'Cline' });
   }
 
   window.PhoneBoxI18n = Object.freeze({

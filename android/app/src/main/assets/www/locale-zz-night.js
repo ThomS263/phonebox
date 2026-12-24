@@ -2,17 +2,12 @@
 // Merged deeply into the other packs: a plain top-level assign would replace whole language entries, and this file
 // loads last among the locale-*.js files (check-release.py parses the literal below).
 function pbNightMerge(prev, extra) {
-  const next = { ...prev };
+  // into the dictionaries as they are: copying them for each of some 150 packs took most of the panel's start
   for (const [lang, pack] of Object.entries(extra)) {
-    const old = next[lang] || {};
-    next[lang] = {
-      ...old,
-      ...(pack.strings && { strings: { ...old.strings, ...pack.strings } }),
-      ...(pack.catalog && { catalog: { ...old.catalog, ...pack.catalog } }),
-      ...(pack.panel && { panel: { ...old.panel, ...pack.panel } }),
-    };
+    const into = prev[lang] || (prev[lang] = {});
+    for (const part of ['strings', 'catalog', 'panel']) if (pack[part]) into[part] = Object.assign(into[part] || {}, pack[part]);
   }
-  return next;
+  return prev;
 }
 window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {

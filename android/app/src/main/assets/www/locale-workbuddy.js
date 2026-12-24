@@ -8,17 +8,12 @@
 // Merged deeply, like locale-zz-night.js: a plain top-level assign replaces each language's whole entry, which would
 // drop every panel string locale-existing.js filled in for that language.
 function pbWorkBuddyMerge(prev, extra) {
-  const next = { ...prev };
+  // into the dictionaries as they are: copying them for each of some 150 packs took most of the panel's start
   for (const [lang, pack] of Object.entries(extra)) {
-    const old = next[lang] || {};
-    next[lang] = {
-      ...old,
-      ...(pack.strings && { strings: { ...old.strings, ...pack.strings } }),
-      ...(pack.catalog && { catalog: { ...old.catalog, ...pack.catalog } }),
-      ...(pack.panel && { panel: { ...old.panel, ...pack.panel } }),
-    };
+    const into = prev[lang] || (prev[lang] = {});
+    for (const part of ['strings', 'catalog', 'panel']) if (pack[part]) into[part] = Object.assign(into[part] || {}, pack[part]);
   }
-  return next;
+  return prev;
 }
 window.PhoneBoxLocaleData = Object.assign(pbWorkBuddyMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
