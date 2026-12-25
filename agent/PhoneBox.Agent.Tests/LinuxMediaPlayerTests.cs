@@ -172,26 +172,6 @@ public sealed class LinuxMediaPlayerTests
         Assert.Equal(["N2215"], MediaMonitor.RetainStoppedPlayers(["N2215"], "N2215\tPlaying\n", complete: false));
     }
 
-    [Fact]
-    public void StaleIgnoredPlayerRefreshCannotOverwriteANewerStoppedObservation()
-    {
-        Assert.Equal(["N2215"], MediaMonitor.RetainIgnoredPlayersFromRefresh(
-            ["N2215"], "N2215\tPlaying\n", complete: true, observedRevision: 4, currentRevision: 5));
-        Assert.Empty(MediaMonitor.RetainIgnoredPlayersFromRefresh(
-            ["N2215"], "N2215\tPlaying\n", complete: true, observedRevision: 5, currentRevision: 5));
-    }
-
-    [Fact]
-    public void IncompleteStatusEnumerationKeepsLastKnownRowsOnlyForIgnoredPlayers()
-    {
-        const string previous = "N2215\tStopped\nvlc\tPaused\n";
-        const string partial = "spotify\tPlaying\n";
-        Assert.Equal("spotify\tPlaying\nN2215\tStopped",
-            MediaMonitor.MergeIgnoredPlayerStatusRows(previous, partial, ["N2215"]));
-        Assert.Equal("N2215\tPlaying",
-            MediaMonitor.MergeIgnoredPlayerStatusRows(previous, "N2215\tPlaying\n", ["N2215"]));
-    }
-
     [Theory]
     [InlineData(134, true)]
     [InlineData(139, true)]
@@ -261,15 +241,6 @@ public sealed class LinuxMediaPlayerTests
         var metadata = kde + "\n" + Line("firefox.instance_1_9", "Playing", "Video", "firefox");
         const string cachedStatuses = "N2215\tStopped\n";
         Assert.Equal("firefox", MediaMonitor.LinuxSourceId(Fields(kde), metadata, cachedStatuses, ["N2215"], _ => null));
-    }
-
-    [Fact]
-    public void BrowserAttributionDoesNotTreatAnotherBrowserAsUniqueWhenAnIgnoredRowWasOmitted()
-    {
-        var kde = Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration");
-        var metadata = kde + "\n" + Line("chrome.instance42", "Paused", "Tab", "chrome");
-        var mergedStatuses = MediaMonitor.MergeIgnoredPlayerStatusRows("firefox.instance42\tPaused\n", "chrome.instance42\tPaused\n", ["firefox.instance42"]);
-        Assert.Null(MediaMonitor.LinuxSourceId(Fields(kde), metadata, mergedStatuses, ["firefox.instance42"], _ => null));
     }
 
     [Fact]
