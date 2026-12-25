@@ -240,14 +240,21 @@ export const agentClock = () => (stateTs && stateTsAt ? stateTs + (Date.now() - 
 // the largest difference is the right one, and a new one counts only when a second state agrees with it.
 let clockSkew = 0, clockSkewSeen = null;
 let clockZone = null;              // the computer's UTC offset in minutes, and the next change of it: { min, next: { at, min } }
+const startedAt = performance.now();
+let clockKnown = false;            // the difference is settled: the states of this session agree on it
+let clockKept = store.get('clock', null); // the last session's { skew, zone }, for the day before (or without) a state
 function learnClock(s) {
   const now = Date.now(), seen = s.ts - now;
   if (Number.isFinite(seen)) {
     if (Math.abs(seen - clockSkew) <= 2000) clockSkew = Math.max(clockSkew, seen);
     else if (clockSkewSeen !== null && Math.abs(seen - clockSkewSeen) <= 2000) clockSkew = Math.max(seen, clockSkewSeen);
+    if (Math.abs(seen - clockSkew) <= 2000) clockKnown = true;
     clockSkewSeen = seen;
   }
   clockZone = Number.isFinite(s.utcOffset) ? { min: s.utcOffset, next: s.utcOffsetNext || null } : null;
+  if (!clockKnown || PREVIEW) return;
+  if (clockKept && Math.abs(clockKept.skew - clockSkew) <= 2000 && JSON.stringify(clockKept.zone) === JSON.stringify(clockZone)) return;
+  store.set('clock', clockKept = { skew: clockSkew, zone: clockZone });
 }
 /** The current moment by the computer's clock when the phone's is more than a few seconds off, else by the phone's. */
 export const clockNow = () => Date.now() + (Math.abs(clockSkew) > 5000 ? clockSkew : 0);
@@ -256,15 +263,28 @@ export const clockNow = () => Date.now() + (Math.abs(clockSkew) > 5000 ? clockSk
  * With "Use the computer's time zone" on it reads as the computer's wall clock, so its getTime() is not the real moment;
  * two of them can still be compared with each other.
  */
-export function wallTime(ms) {
+export const wallTime = (ms) => zoneTime(ms, clockZone);
+function zoneTime(ms, zone) {
   const d = new Date(ms);
-  if (!clockZone || cfg.display?.computerTimeZone !== true) return d;
-  const { min, next } = clockZone, offset = next && ms >= next.at ? next.min : min;
+  if (!zone || cfg.display?.computerTimeZone !== true) return d;
+  const { min, next } = zone, offset = next && ms >= next.at ? next.min : min;
   if (offset === -d.getTimezoneOffset()) return d;
   const w = new Date(ms + offset * 60_000);
   return new Date(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate(), w.getUTCHours(), w.getUTCMinutes(), w.getUTCSeconds(), w.getUTCMilliseconds());
 }
 export const wallNow = () => wallTime(clockNow());
+/**
+ * What starts again every day (checklist, counter, water, Pomodoro, Focus history) waits for the computer's clock: a phone
+ * whose own is days off would start over on every reload. Without a computer it goes on after a while.
+ */
+export const dayReady = () => PREVIEW || clockKnown || performance.now() - startedAt > 20_000;
+/** A moment of the phone's clock as the time that decides its day; before the first states by the last session's clock. */
+export function dayTime(ms = Date.now()) {
+  const { skew = 0, zone = null } = clockKnown ? { skew: clockSkew, zone: clockZone } : clockKept || {};
+  return zoneTime(ms + (Math.abs(skew) > 5000 ? skew : 0), zone);
+}
+/** Today for what starts again every day, or null while it isn't known yet: nothing starts over then. */
+export const dayToday = () => (dayReady() ? dayTime().toDateString() : null);
 /** Minutes the times shown differ from the phone's: a widget that draws only on a change has it in its key. */
 export const wallShift = () => Math.round((wallNow() - clockNow()) / 60_000);
 const evSeen = new Set();         // event seqs already handled in this agent run (the stream and a poll can repeat one)
