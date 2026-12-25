@@ -13,7 +13,9 @@ public sealed class ListenPumpTests
         using var cts = new CancellationTokenSource(limit);
         var got = new List<DeckAudioPacket>();
         try { await foreach (var p in ListenPump.Run(queue.Reader, Alive, stopped, moved, cts.Token, checkMs: 50)) got.Add(p); }
-        catch (OperationCanceledException) { got.Add(Sound("cancelled")); }
+        catch (OperationCanceledException) { }
+        // the limit ran out (the loop may also see it and end without an exception): told apart from an end of its own
+        if (cts.IsCancellationRequested) got.Add(Sound("cancelled"));
         return got;
     }
 
@@ -24,6 +26,32 @@ public sealed class ListenPumpTests
         queue.Writer.TryWrite(Sound("a"));
         var got = await Read(queue, Task.CompletedTask, () => false, TimeSpan.FromSeconds(10));
         Assert.Equal(["a"], got.Select(p => p.Data)); // ended, not cancelled at the limit
+    }
+
+    /// <summary>A queue whose capture puts its last packet in and stops right after the loop found it empty.</summary>
+    private sealed class LastPacketReader(Channel<DeckAudioPacket> queue, TaskCompletionSource stopped) : ChannelReader<DeckAudioPacket>
+    {
+        private bool _done;
+        public override bool TryRead(out DeckAudioPacket item)
+        {
+            if (queue.Reader.TryRead(out item!)) return true;
+            if (!_done) { _done = true; queue.Writer.TryWrite(Sound("last")); stopped.TrySetResult(); }
+            return false;
+        }
+        public override ValueTask<bool> WaitToReadAsync(CancellationToken ct = default) => queue.Reader.WaitToReadAsync(ct);
+    }
+
+    [Fact]
+    public async Task APacketQueuedAsTheCaptureStopsIsStillSent()
+    {
+        var queue = Channel.CreateUnbounded<DeckAudioPacket>();
+        var stopped = new TaskCompletionSource();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var got = new List<DeckAudioPacket>();
+        await foreach (var p in ListenPump.Run(new LastPacketReader(queue, stopped), Alive, stopped.Task, () => false, cts.Token, checkMs: 50))
+            got.Add(p);
+        Assert.Equal(["last"], got.Select(p => p.Data));
+        Assert.False(cts.IsCancellationRequested); // it ended because the capture stopped
     }
 
     [Fact]

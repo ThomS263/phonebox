@@ -178,7 +178,12 @@ internal static class ListenPump
         while (!ct.IsCancellationRequested)
         {
             while (queue.TryRead(out var packet)) { last = Environment.TickCount64; yield return packet; }
-            if (stopped.IsCompleted) yield break; // what it captured before it stopped is sent first
+            if (stopped.IsCompleted)
+            {
+                // what it captured before it stopped is sent first, the last packet too: it may have come after the read above
+                while (queue.TryRead(out var packet)) yield return packet;
+                yield break;
+            }
             var now = Environment.TickCount64;
             if (now - checkedAt >= checkMs)
             {
