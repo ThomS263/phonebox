@@ -434,19 +434,36 @@ internal sealed partial class WindowsDeckNative(MediaMonitor? mediaMonitor = nul
             if ((flags & AudioClientBufferFlags.Silent) == 0)
                 queue.Writer.TryWrite(new(format.SampleRate, format.Channels, format.BitsPerSample, encoding, Convert.ToBase64String(buffer)));
         };
+        // an unplugged or disabled output stops the capture (the device is invalidated): the stream ends then
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        capture.RecordingStopped += (_, e) =>
+        {
+            if (e.Exception is not null && !ct.IsCancellationRequested)
+                log?.LogInformation("listen to PC audio: the capture stopped: {Msg}", e.Exception.Message);
+            stopped.TrySetResult();
+        };
+        // a new default output stops nothing: the capture goes on, silent, on the old one. Looked at once a second.
+        var startedOn = chosen is null ? DefaultOutputId() : null;
+        Func<bool> moved = startedOn is null ? () => false : () => DefaultOutputId() is { } now && now != startedOn;
         ListenStartup.Step(device, () => { capture.StartRecording(); return true; });
         try
         {
-            var last = Environment.TickCount64;
-            while (!ct.IsCancellationRequested)
-            {
-                while (queue.Reader.TryRead(out var packet)) { last = Environment.TickCount64; yield return packet; }
-                if (Environment.TickCount64 - last > 500)
-                { last = Environment.TickCount64; yield return new(format.SampleRate, format.Channels, format.BitsPerSample, encoding, null); }
-                await Task.Delay(30, ct);
-            }
+            var alive = new DeckAudioPacket(format.SampleRate, format.Channels, format.BitsPerSample, encoding, null);
+            await foreach (var packet in ListenPump.Run(queue.Reader, alive, stopped.Task, moved, ct)) yield return packet;
+            if (stopped.Task.IsCompleted || moved()) log?.LogInformation("listen to PC audio: the output changed; the stream ends");
         }
-        finally { capture.StopRecording(); }
+        finally { try { capture.StopRecording(); } catch { } } // already stopped by itself: nothing to stop
+    }
+
+    private static string? DefaultOutputId()
+    {
+        try
+        {
+            using var devices = new MMDeviceEnumerator();
+            using var output = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            return output.ID;
+        }
+        catch { return null; } // no output at all: nothing to compare
     }
 
     public void Dispose() => StopSound(null);
