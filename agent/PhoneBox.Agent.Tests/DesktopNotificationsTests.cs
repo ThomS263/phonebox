@@ -247,4 +247,17 @@ public class DesktopNotificationsTests
         Assert.True(ended.Wait(TimeSpan.FromSeconds(10)));
         Assert.Equal(["C", "second"], lines);
     }
+
+    [Fact]
+    public void WatchLinesReportsTheExitCodeWhenTheProcessEnds()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var ended = new ManualResetEventSlim(false);
+        var exitCode = -1;
+        using var watch = DesktopNotifications.WatchLines("/bin/sh", ["-c", "echo line; exit 134"], _ => { }, ended.Set,
+            "PhoneBox test exit code", exited: code => exitCode = code);
+        Assert.NotNull(watch);
+        Assert.True(ended.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal(134, exitCode);
+    }
 }

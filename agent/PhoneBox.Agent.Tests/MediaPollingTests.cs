@@ -126,6 +126,18 @@ public sealed class MediaPollingTests
         Follow = follow.Start,
     };
 
+    [Fact]
+    public void ARecoveredPlayerctlCrashCanRestartTheFollowerImmediately()
+    {
+        var follow = new FakeFollow();
+        using var watch = new ChangeWatch(follow.Start, _ => { }, 10_000, MediaMonitor.FollowRetryMs,
+            now: () => 1_000, retryDelay: () => 0);
+        Assert.True(watch.Ask());
+        follow.Ended!();
+        Assert.True(watch.Ask());
+        Assert.Equal(2, follow.Starts);
+    }
+
     private const string PlayingLine = "p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t";
 
     [Fact]
@@ -261,8 +273,6 @@ public sealed class MediaPollingTests
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "p\tPlaying\tA\tX\tY\t60000000\t180000000\t\tp\t", true)] // a seek
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "q\tPlaying\tA\tX\tY\t10000000\t180000000\t\tq\t", true)] // another player
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "", true)] // no player left
-    [InlineData("p\tStopped", "p\tPlaying", true)] // status-only Linux follower
-    [InlineData("p\tPlaying", "p\tPlaying", false)]
     [InlineData(null, "p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", true)]
     // a stream without a length (Firefox's own player stays at 0): no position to keep right
     [InlineData("p\tPlaying\tA\tX\tY\t0\t\t\tp\t", "p\tPlaying\tA\tX\tY\t0\t\t\tp\t", false)]

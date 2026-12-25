@@ -157,19 +157,32 @@ public sealed class LinuxMediaPlayerTests
     }
 
     [Fact]
-    public void StoppedBluetoothPlayersAreNotAskedForMetadata()
+    public void OnlyStoppedPlayersAreIgnoredAfterAPlayerctlCrash()
     {
-        const string statuses = "N2215\tStopped\nbrave.instance3410\tPlaying\n";
-        Assert.Equal(["brave.instance3410"], MediaMonitor.LinuxPlayersToRead(statuses, null));
+        const string statuses = "N2215\tStopped\nbrave.instance3410\tPlaying\nvlc\tPaused\n";
+        Assert.Equal(["N2215"], MediaMonitor.StoppedPlayerInstances(statuses));
     }
 
     [Fact]
-    public void OnlyThePreviouslyShownPausedPlayerIsAskedForMetadata()
+    public void IgnoredPlayersAreRemovedWhenTheyLeaveOrResume()
     {
-        const string statuses = "N2215\tStopped\nbrave.instance3410\tPaused\nvlc\tPaused\n";
-        Assert.Equal(["brave.instance3410"], MediaMonitor.LinuxPlayersToRead(statuses, "brave.instance3410"));
-        Assert.Empty(MediaMonitor.LinuxPlayersToRead(statuses, null));
+        const string statuses = "N2215\tPlaying\nbrave.instance3410\tPlaying\n";
+        Assert.Empty(MediaMonitor.RetainStoppedPlayers(["N2215", "gone"], statuses));
+        Assert.Equal(["N2215"], MediaMonitor.RetainStoppedPlayers(["N2215", "gone"], "N2215\tStopped\n"));
     }
+
+    [Theory]
+    [InlineData(134, true)]
+    [InlineData(139, true)]
+    [InlineData(1, false)]
+    [InlineData(0, false)]
+    public void OnlySignalStylePlayerctlExitsTriggerTheWorkaround(int exitCode, bool expected) =>
+        Assert.Equal(expected, MediaMonitor.IsPlayerctlCrashExit(exitCode));
+
+    [Fact]
+    public void PlayerctlIgnoreOptionsAreAddedBeforeTheOriginalArguments() =>
+        Assert.Equal(["--ignore-player=N2215", "--all-players", "metadata"],
+            MediaMonitor.PlayerctlReadArgs(["N2215"], "--all-players", "metadata"));
 
     [Fact]
     public void AMissingToolKeepsNoOutput() => Assert.Null(Sh.RunKeepingOutput("/nonexistent/playerctl", "metadata"));
@@ -205,6 +218,16 @@ public sealed class LinuxMediaPlayerTests
         var two = lines + "\n" + Line("chromium.instance42", "Paused", "Tab", "chromium");
         Assert.Null(MediaMonitor.LinuxSourceId(Fields(kde), two, portal));
         Assert.Null(MediaMonitor.LinuxSourceId(Fields(kde), kde, portal));
+    }
+
+    [Fact]
+    public void BrowserAttributionCountsPlayersHiddenFromTheMetadataQuery()
+    {
+        var kde = Fields(Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration"));
+        var statuses = "plasma-browser-integration\tPlaying\nfirefox.instance_1_9\tPaused\n";
+        Assert.Equal("firefox", MediaMonitor.LinuxSourceId(kde, Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration"), statuses, _ => null));
+        Assert.Null(MediaMonitor.LinuxSourceId(kde, Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration"),
+            statuses + "chromium.instance42\tPaused\n", _ => null));
     }
 
     [Fact]

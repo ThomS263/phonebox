@@ -104,10 +104,10 @@ internal sealed partial class DesktopNotifications : IDisposable
     /// Starts a tool that reports changes one line at a time (dbus-monitor here, <c>pactl subscribe</c> for the volume):
     /// lines to <paramref name="line"/> on a thread of its own, <paramref name="ended"/> once its output ends. Disposing
     /// the result stops it. Null when it could not be started. <paramref name="cLocale"/> keeps a translated tool's lines
-    /// in English.
+    /// in English; <paramref name="exited"/> receives the exit code when the tool ends by itself.
     /// </summary>
     internal static IDisposable? WatchLines(string tool, IReadOnlyList<string> args, Action<string> line, Action ended, string threadName,
-        bool cLocale = false)
+        bool cLocale = false, Action<int>? exited = null)
     {
         var psi = new ProcessStartInfo(tool)
         {
@@ -117,6 +117,7 @@ internal sealed partial class DesktopNotifications : IDisposable
         foreach (var a in args) psi.ArgumentList.Add(a);
         if (cLocale) psi.Environment["LC_ALL"] = "C";
         Process? process = null;
+        var stopped = 0;
         try
         {
             process = Process.Start(psi);
@@ -131,9 +132,17 @@ internal sealed partial class DesktopNotifications : IDisposable
             {
                 try { while (stdout.ReadLine() is { } l) line(l); }
                 catch { }
-                finally { try { stdout.Dispose(); } catch { } ended(); }
+                finally
+                {
+                    try { stdout.Dispose(); } catch { }
+                    if (Volatile.Read(ref stopped) == 0)
+                    {
+                        try { if (p.WaitForExit(1000)) exited?.Invoke(p.ExitCode); } catch (InvalidOperationException) { }
+                    }
+                    ended();
+                }
             }) { IsBackground = true, Name = threadName }.Start();
-            return new Stopper(p);
+            return new Stopper(p, () => Interlocked.Exchange(ref stopped, 1));
         }
         catch
         {
@@ -143,10 +152,11 @@ internal sealed partial class DesktopNotifications : IDisposable
         }
     }
 
-    private sealed class Stopper(Process process) : IDisposable
+    private sealed class Stopper(Process process, Action stopped) : IDisposable
     {
         public void Dispose()
         {
+            stopped();
             try { if (!process.HasExited) process.Kill(); } catch { }
             process.Dispose();
         }

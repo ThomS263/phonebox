@@ -13,6 +13,7 @@ internal sealed class ChangeWatch : IDisposable
     private readonly Func<Action<string>, Action, IDisposable?> _start;
     private readonly Action<string> _line;
     private readonly Action? _started, _settled, _ended;
+    private readonly Func<long>? _retryDelay;
     private readonly long _idleMs, _retryMs, _settleMs;
     private readonly Func<long> _now;
     private readonly Lock _lock = new();
@@ -29,10 +30,11 @@ internal sealed class ChangeWatch : IDisposable
     /// nothing when it is ready may have missed a change until then)</param>
     /// <param name="ended">called once a running tool ended by itself</param>
     internal ChangeWatch(Func<Action<string>, Action, IDisposable?> start, Action<string> line, long idleMs, long retryMs,
-        long settleMs = 0, Action? started = null, Action? settled = null, Action? ended = null, Func<long>? now = null)
+        long settleMs = 0, Action? started = null, Action? settled = null, Action? ended = null, Func<long>? now = null,
+        Func<long>? retryDelay = null)
     {
         _start = start; _line = line; _idleMs = idleMs; _retryMs = retryMs; _settleMs = settleMs;
-        _started = started; _settled = settled; _ended = ended; _now = now ?? (() => Environment.TickCount64);
+        _started = started; _settled = settled; _ended = ended; _now = now ?? (() => Environment.TickCount64); _retryDelay = retryDelay;
     }
 
     /// <summary>
@@ -79,7 +81,7 @@ internal sealed class ChangeWatch : IDisposable
             if (gen != _gen || _watch is null) return;
             _gen++;
             _watch.Dispose(); _watch = null;
-            _retryAt = _now() + _retryMs;
+            _retryAt = _now() + (_retryDelay?.Invoke() ?? _retryMs);
         }
         _ended?.Invoke();
     }

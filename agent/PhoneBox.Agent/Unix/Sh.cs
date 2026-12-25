@@ -35,6 +35,8 @@ public static class Sh
     /// </summary>
     public static string? RunKeepingOutput(string tool, params string[] args) => RunCore(2000, tool, args)?.Output;
 
+    internal static ToolProcess.Result? RunKeepingResult(string tool, params string[] args) => RunCore(2000, tool, args);
+
     private static ToolProcess.Result? RunCore(int timeoutMs, string tool, string[] args)
     {
         var path = tool.Contains('/') ? tool : Which(tool);
