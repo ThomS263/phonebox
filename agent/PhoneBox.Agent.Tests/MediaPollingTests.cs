@@ -261,6 +261,8 @@ public sealed class MediaPollingTests
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "p\tPlaying\tA\tX\tY\t60000000\t180000000\t\tp\t", true)] // a seek
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "q\tPlaying\tA\tX\tY\t10000000\t180000000\t\tq\t", true)] // another player
     [InlineData("p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", "", true)] // no player left
+    [InlineData("p\tStopped", "p\tPlaying", true)] // status-only Linux follower
+    [InlineData("p\tPlaying", "p\tPlaying", false)]
     [InlineData(null, "p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t", true)]
     // a stream without a length (Firefox's own player stays at 0): no position to keep right
     [InlineData("p\tPlaying\tA\tX\tY\t0\t\t\tp\t", "p\tPlaying\tA\tX\tY\t0\t\t\tp\t", false)]

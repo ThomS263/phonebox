@@ -157,6 +157,21 @@ public sealed class LinuxMediaPlayerTests
     }
 
     [Fact]
+    public void StoppedBluetoothPlayersAreNotAskedForMetadata()
+    {
+        const string statuses = "N2215\tStopped\nbrave.instance3410\tPlaying\n";
+        Assert.Equal(["brave.instance3410"], MediaMonitor.LinuxPlayersToRead(statuses, null));
+    }
+
+    [Fact]
+    public void OnlyThePreviouslyShownPausedPlayerIsAskedForMetadata()
+    {
+        const string statuses = "N2215\tStopped\nbrave.instance3410\tPaused\nvlc\tPaused\n";
+        Assert.Equal(["brave.instance3410"], MediaMonitor.LinuxPlayersToRead(statuses, "brave.instance3410"));
+        Assert.Empty(MediaMonitor.LinuxPlayersToRead(statuses, null));
+    }
+
+    [Fact]
     public void AMissingToolKeepsNoOutput() => Assert.Null(Sh.RunKeepingOutput("/nonexistent/playerctl", "metadata"));
 
     // Now Playing's volume row finds the player's own stream by this name (ControlDeck.MediaSessions)

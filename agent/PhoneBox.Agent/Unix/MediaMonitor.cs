@@ -191,11 +191,11 @@ public sealed class MediaMonitor : BackgroundService
             try { await Poll(ct: ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { log.LogDebug("media: {Msg}", ex.Message); _shown = null; failed = true; }
-            // while a follower reports changes, a reading every IdlePoll only covers what it did not report; without one
-            // (no playerctl, it failed or ended) the reader reads every second, as before, and so it does after a reading
-            // that failed (playerctl timed out): the follower already reported that change
+            // Linux follows playback status rather than metadata: some Bluetooth MPRIS proxies advertise a player but
+            // do not implement Metadata. While playing, poll metadata each second so track changes are still prompt.
             var following = !failed && !_readFailed && Volatile.Read(ref _follow) is { Reporting: true };
-            await _wake.WaitAsync(Idle || following ? IdlePollInterval : ActivePollInterval, ct);
+            var linuxPlaying = OperatingSystem.IsLinux() && Follow is null && ReadPlatform is null && _snap?.Playing == true;
+            await _wake.WaitAsync(Idle || following && !linuxPlaying ? IdlePollInterval : ActivePollInterval, ct);
         }
     }
 
@@ -296,12 +296,13 @@ public sealed class MediaMonitor : BackgroundService
             if (!_warned) { _warned = true; log.LogInformation("media: install playerctl to show and control what is playing (sudo apt install playerctl)"); }
             return (null, "");
         }
-        // every player, not playerctl's default one: without playerctld that is simply the first on the bus, so a paused
-        // browser tab hid the music playing in another player, and play/pause went to the tab
-        // kept whatever the exit code: playerctl prints the players it could read, then exits 1 when another one fails (a
-        // player dropping off the bus, a hung tab); only complete lines count (PickPlayer)
-        var lines = Sh.RunKeepingOutput("playerctl", "--all-players", "metadata", "--format", PlayerctlFormat);
-        _readFailed = lines is null; // timed out or could not run; no player at all is an empty output
+        // Check status first: a few Bluetooth MPRIS proxies advertise a player but do not implement Metadata, which
+        // makes playerctl abort. Ask for metadata only from a playing player (or the previously shown paused one).
+        var statuses = Sh.RunKeepingOutput("playerctl", "--all-players", "status", "--format", PlayerctlStatusFormat);
+        _readFailed = statuses is null; // timed out or could not run; no player at all is an empty output
+        var lines = string.Join('\n', LinuxPlayersToRead(statuses, _shown?.Player)
+            .Select(player => Sh.RunKeepingOutput("playerctl", "--player", player, "metadata", "--format", PlayerctlFormat))
+            .Where(line => !string.IsNullOrWhiteSpace(line)));
         if (PickPlayer(lines, _shown?.Player) is not { } f) { _readPlayer = null; return (null, ""); }
         _readPlayer = f[0];
         long Us(string s) => long.TryParse(s, out var v) ? v / 1000 : 0;
@@ -314,34 +315,42 @@ public sealed class MediaMonitor : BackgroundService
 
     private const string PlayerctlFormat =
         "{{playerInstance}}\t{{status}}\t{{title}}\t{{artist}}\t{{album}}\t{{position}}\t{{mpris:length}}\t{{mpris:artUrl}}\t{{playerName}}\t{{kde:pid}}";
+    private const string PlayerctlStatusFormat = "{{playerInstance}}\t{{status}}";
+
+    /// <summary>Players whose metadata can be read without probing stopped Bluetooth proxies.</summary>
+    internal static string[] LinuxPlayersToRead(string? lines, string? previous)
+    {
+        var players = (lines ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))
+            .Where(f => f.Length >= 2 && f[0].Length > 0).ToList();
+        var playing = players.Where(f => f[1] == "Playing").Select(f => f[0]).ToArray();
+        if (playing.Length > 0) return playing;
+        var paused = players.FirstOrDefault(f => f[0] == previous && f[1] == "Paused");
+        return paused is null ? [] : [paused[0]];
+    }
 
     /// <summary>
-    /// <c>playerctl --follow</c> in the reading's format, through the line reader of <see cref="DesktopNotifications"/>. It
-    /// prints a line when a player changes, and once a second for the playing one (its position): only a line that says
-    /// something new wakes the reader (<see cref="FollowLineChanged"/>).
+    /// Follow playback status, which is safe to query even from Bluetooth proxies without metadata. While playing,
+    /// <see cref="ExecuteAsync"/> polls metadata once a second so changes to the track are still picked up promptly.
     /// </summary>
     private static Func<Action<string>, Action, IDisposable?>? LinuxFollow() =>
         OperatingSystem.IsLinux()
-            ? (line, ended) => Sh.Which("playerctl") is { } path // as ReadLinux: one installed later is found
-                ? DesktopNotifications.WatchLines(path, ["--all-players", "--follow", "metadata", "--format", PlayerctlFormat],
+            ? (line, ended) => Sh.Which("playerctl") is { } path
+                ? DesktopNotifications.WatchLines(path, ["--all-players", "--follow", "status", "--format", PlayerctlStatusFormat],
                     line, ended, "PhoneBox media follow")
                 : null
             : null;
 
     /// <summary>
-    /// Whether a line of <c>playerctl --follow</c> says something <paramref name="before"/> (the line that last woke the
-    /// reader, at <paramref name="beforeAt"/>) did not: another player (it prints the last one that changed), another
-    /// status, track or artwork, an empty line (no player left), or a seek or stall: the position is off what playback
-    /// since then makes it by more than the 3 s margin of <see cref="StateSignal.MediaChanged"/>. Compared with the line
-    /// that last woke the reader, not the line before, so a player that stalls while it says it plays is still caught.
-    /// Without a length the panel shows no position, so it is not compared.
+    /// Whether a line from <c>playerctl --follow</c> says something new. The Linux follower reports only player status;
+    /// older metadata lines are still accepted for compatibility with callers and tests.
     /// </summary>
     internal static bool FollowLineChanged(string? before, long beforeAt, string line, long now)
     {
         if (before is null) return true;
         var a = before.TrimEnd('\r').Split('\t');
         var b = line.TrimEnd('\r').Split('\t');
-        if (a.Length != b.Length || b.Length < 9) return true;
+        if (a.Length != b.Length) return true;
+        if (b.Length < 9) return !a.SequenceEqual(b);
         for (var i = 0; i < b.Length; i++)
             if (i != 5 && a[i] != b[i]) return true;
         if (MprisLengthMs(b[6]) == 0) return false;
