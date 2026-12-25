@@ -114,7 +114,8 @@ public sealed class MediaMonitor : BackgroundService
     private volatile bool _disposed;
     private readonly object _ignoredPlayersGate = new();
     private readonly HashSet<string> _ignoredPlayers = [];
-    private string? _playerctlStatusLines;
+    private sealed record PlayerctlStatuses(string Lines, bool Complete);
+    private PlayerctlStatuses? _playerctlStatuses;
     private long _playerctlStatusReadAt = long.MinValue / 2;
     private int _playerctlFollowerCrashed;
 
@@ -319,9 +320,10 @@ public sealed class MediaMonitor : BackgroundService
         _readPlayer = f[0];
         long Us(string s) => long.TryParse(s, out var v) ? v / 1000 : 0;
         var lengthMs = MprisLengthMs(f[6]);
+        var (statusLines, ignoredPlayers) = IgnoredPlayerStatuses();
         return (new MediaSnapshot(PlayerApp(f[8]), f[2], f[3], f[4], f[1] == "Playing", Us(f[5]), lengthMs, 0, lengthMs > 0)
         {
-            SourceId = LinuxSourceId(f, lines, IgnoredPlayerStatusLines(), ProcessComm),
+            SourceId = LinuxSourceId(f, lines, statusLines, ignoredPlayers, ProcessComm),
         }, f[7]);
     }
 
@@ -344,14 +346,18 @@ public sealed class MediaMonitor : BackgroundService
             .Where(f => f.Length >= 2 && f[0].Length > 0 && f[1] == "Stopped")
             .Select(f => f[0]).Distinct().ToArray();
 
-    internal static string[] RetainStoppedPlayers(IEnumerable<string> ignored, string? lines)
+    internal static string[] RetainStoppedPlayers(IEnumerable<string> ignored, string? lines, bool complete = true)
     {
+        var existing = ignored.Distinct(StringComparer.Ordinal).ToArray();
+        if (!complete) return existing;
         var stopped = StoppedPlayerInstances(lines).ToHashSet(StringComparer.Ordinal);
-        return ignored.Where(stopped.Contains).Distinct(StringComparer.Ordinal).ToArray();
+        return existing.Where(stopped.Contains).ToArray();
     }
 
     internal static string[] PlayerctlReadArgs(IEnumerable<string> ignoredPlayers, params string[] args) =>
-        ignoredPlayers.Select(p => $"--ignore-player={p}").Concat(args).ToArray();
+        ignoredPlayers.Distinct(StringComparer.Ordinal).ToArray() is { Length: > 0 } ignored
+            ? [$"--ignore-player={string.Join(',', ignored)}", .. args]
+            : args;
 
     private string[] PlayerctlReadArgs(params string[] args)
     {
@@ -370,7 +376,7 @@ public sealed class MediaMonitor : BackgroundService
     {
         var statuses = ReadPlayerctlStatuses(force: true);
         if (statuses is null) return false;
-        var stopped = StoppedPlayerInstances(statuses);
+        var stopped = StoppedPlayerInstances(statuses.Lines);
         if (stopped.Length == 0) return false;
         bool added;
         lock (_ignoredPlayersGate)
@@ -389,36 +395,41 @@ public sealed class MediaMonitor : BackgroundService
         lock (_ignoredPlayersGate) ignored = [.. _ignoredPlayers];
         if (ignored.Length == 0) return;
         var statuses = ReadPlayerctlStatuses(force: false);
-        if (statuses is null) return;
-        var retained = RetainStoppedPlayers(ignored, statuses);
-        if (retained.Length == ignored.Length) return;
+        if (statuses is null || !statuses.Complete) return;
+        var retained = RetainStoppedPlayers(ignored, statuses.Lines).ToHashSet(StringComparer.Ordinal);
+        var changed = false;
         lock (_ignoredPlayersGate)
         {
-            _ignoredPlayers.Clear();
-            _ignoredPlayers.UnionWith(retained);
-            if (_ignoredPlayers.Count == 0) _playerctlStatusLines = null;
+            foreach (var player in ignored)
+                if (!retained.Contains(player)) changed |= _ignoredPlayers.Remove(player);
+            if (_ignoredPlayers.Count == 0) _playerctlStatuses = null;
         }
-        RestartLinuxFollower();
+        if (changed) RestartLinuxFollower();
     }
 
-    private string? ReadPlayerctlStatuses(bool force)
+    private PlayerctlStatuses? ReadPlayerctlStatuses(bool force)
     {
         lock (_ignoredPlayersGate)
         {
             var now = Environment.TickCount64;
             var minInterval = force ? 1000 : 10_000;
-            if (_playerctlStatusLines is not null && now - _playerctlStatusReadAt < minInterval)
-                return _playerctlStatusLines;
+            if (_playerctlStatuses is not null && now - _playerctlStatusReadAt < minInterval)
+                return _playerctlStatuses;
             _playerctlStatusReadAt = now;
-            var lines = Sh.RunKeepingOutput("playerctl", "--all-players", "status", "--format", PlayerctlStatusFormat);
-            if (lines is not null) _playerctlStatusLines = lines;
-            return lines;
+            var result = Sh.RunKeepingResult("playerctl", "--all-players", "status", "--format", PlayerctlStatusFormat);
+            _playerctlStatuses = result is null
+                ? new(_playerctlStatuses?.Lines ?? "", false)
+                : new(result.Output, result.ExitCode == 0);
+            return _playerctlStatuses;
         }
     }
 
-    private string? IgnoredPlayerStatusLines()
+    private (string? Lines, string[] Players) IgnoredPlayerStatuses()
     {
-        lock (_ignoredPlayersGate) return _ignoredPlayers.Count > 0 ? _playerctlStatusLines : null;
+        lock (_ignoredPlayersGate)
+            return _ignoredPlayers.Count > 0
+                ? (_playerctlStatuses?.Lines, [.. _ignoredPlayers])
+                : (null, []);
     }
 
     private void RestartLinuxFollower()
@@ -460,17 +471,23 @@ public sealed class MediaMonitor : BackgroundService
         LinuxSourceId(shown, lines, null, comm);
 
     internal static string? LinuxSourceId(string[] shown, string? lines, string? playerStatuses, Func<int, string?> comm)
+        => LinuxSourceId(shown, lines, playerStatuses, null, comm);
+
+    internal static string? LinuxSourceId(string[] shown, string? lines, string? playerStatuses,
+        IEnumerable<string>? ignoredPlayerInstances, Func<int, string?> comm)
     {
         var name = shown[8].Split('.')[0].ToLowerInvariant();
         if (name != "plasma-browser-integration") return name.Length > 0 ? name : null;
         if (shown.Length > 9 && int.TryParse(shown[9], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) && pid > 0
             && comm(pid) is { Length: > 0 } process && Browsers.Any(b => process.StartsWith(b, StringComparison.OrdinalIgnoreCase)))
             return process;
-        var others = playerStatuses is null
-            ? (lines ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t')).Where(f => f.Length >= 9)
-                .Select(f => f[8].Split('.')[0].ToLowerInvariant())
-            : playerStatuses.Split('\n').Select(l => l.TrimEnd('\r').Split('\t')).Where(f => f.Length >= 2)
-                .Select(f => f[0].Split('.')[0].ToLowerInvariant());
+        var current = (lines ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t')).Where(f => f.Length >= 9)
+            .Select(f => f[8].Split('.')[0].ToLowerInvariant());
+        var ignored = ignoredPlayerInstances?.ToHashSet(StringComparer.Ordinal);
+        var hidden = (playerStatuses ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))
+            .Where(f => f.Length >= 2 && (ignored is null || ignored.Contains(f[0])))
+            .Select(f => f[0].Split('.')[0].ToLowerInvariant());
+        var others = current.Concat(hidden);
         var browsers = others.Where(n => Browsers.Contains(n)).Distinct().ToList();
         return browsers.Count == 1 ? browsers[0] : null;
     }

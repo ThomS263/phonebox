@@ -169,6 +169,7 @@ public sealed class LinuxMediaPlayerTests
         const string statuses = "N2215\tPlaying\nbrave.instance3410\tPlaying\n";
         Assert.Empty(MediaMonitor.RetainStoppedPlayers(["N2215", "gone"], statuses));
         Assert.Equal(["N2215"], MediaMonitor.RetainStoppedPlayers(["N2215", "gone"], "N2215\tStopped\n"));
+        Assert.Equal(["N2215"], MediaMonitor.RetainStoppedPlayers(["N2215"], "N2215\tPlaying\n", complete: false));
     }
 
     [Theory]
@@ -180,9 +181,12 @@ public sealed class LinuxMediaPlayerTests
         Assert.Equal(expected, MediaMonitor.IsPlayerctlCrashExit(exitCode));
 
     [Fact]
-    public void PlayerctlIgnoreOptionsAreAddedBeforeTheOriginalArguments() =>
-        Assert.Equal(["--ignore-player=N2215", "--all-players", "metadata"],
-            MediaMonitor.PlayerctlReadArgs(["N2215"], "--all-players", "metadata"));
+    public void PlayerctlIgnoreOptionsAreCombinedBeforeTheOriginalArguments()
+    {
+        Assert.Equal(["--ignore-player=N2215,vlc", "--all-players", "metadata"],
+            MediaMonitor.PlayerctlReadArgs(["N2215", "vlc"], "--all-players", "metadata"));
+        Assert.Equal(["--all-players", "metadata"], MediaMonitor.PlayerctlReadArgs([], "--all-players", "metadata"));
+    }
 
     [Fact]
     public void AMissingToolKeepsNoOutput() => Assert.Null(Sh.RunKeepingOutput("/nonexistent/playerctl", "metadata"));
@@ -228,6 +232,15 @@ public sealed class LinuxMediaPlayerTests
         Assert.Equal("firefox", MediaMonitor.LinuxSourceId(kde, Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration"), statuses, _ => null));
         Assert.Null(MediaMonitor.LinuxSourceId(kde, Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration"),
             statuses + "chromium.instance42\tPaused\n", _ => null));
+    }
+
+    [Fact]
+    public void BrowserAttributionUsesCurrentMetadataAlongsideIgnoredPlayerStatuses()
+    {
+        var kde = Line("plasma-browser-integration", "Playing", "Video", "plasma-browser-integration");
+        var metadata = kde + "\n" + Line("firefox.instance_1_9", "Playing", "Video", "firefox");
+        const string cachedStatuses = "N2215\tStopped\n";
+        Assert.Equal("firefox", MediaMonitor.LinuxSourceId(Fields(kde), metadata, cachedStatuses, ["N2215"], _ => null));
     }
 
     [Fact]
