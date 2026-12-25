@@ -193,16 +193,17 @@ public sealed class ControlDeckTests
             now = 22_000;
             Assert.Equal(true, await deck.TryControlRadioMediaAsync("playpause", idleSys, default));
             Assert.Empty(native.PlayingRadios);
-            var pausedMedia = deck.EffectiveMedia(idleSys);
+            // An unconfirmed system-player snapshot must not replace the radio after its pause.
+            var pausedMedia = deck.EffectiveMedia(null);
             Assert.NotNull(pausedMedia);
             Assert.Equal("Internet Radio", pausedMedia!.App);
             Assert.Equal("Kafa Radyo", pausedMedia.Title);
             Assert.Equal("Paused", pausedMedia.Artist);
             Assert.False(pausedMedia.Playing);
 
-            Assert.Equal(true, await deck.TryControlRadioMediaAsync("playpause", idleSys, default));
+            Assert.Equal(true, await deck.TryControlRadioMediaAsync("playpause", null, default));
             Assert.Equal(["r-kafa"], native.PlayingRadios.ToArray());
-            Assert.True(deck.EffectiveMedia(idleSys)!.Playing);
+            Assert.True(deck.EffectiveMedia(null)!.Playing);
 
             // 8. If a station throws on Play, Next skips it and lands on the next working station.
             native.FailingRadios.Add("r-power");

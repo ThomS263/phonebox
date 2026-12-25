@@ -92,6 +92,40 @@ public sealed class MediaPollingTests
         }
     }
 
+    [Fact]
+    public async Task FailedRefreshHidesTheLastSnapshotAndRejectsControls()
+    {
+        using var polled = new SemaphoreSlim(0);
+        var fail = 0;
+        var monitor = new MediaMonitor(NullLogger<MediaMonitor>.Instance)
+        {
+            ActivePollInterval = TimeSpan.FromSeconds(30),
+            IdlePollInterval = TimeSpan.FromSeconds(30),
+            ReadPlatform = () =>
+            {
+                if (Volatile.Read(ref fail) != 0) throw new TimeoutException("media read timed out");
+                polled.Release();
+                return (new MediaSnapshot("Spotify", "Track", "Artist", "Album", true, 10_000, 120_000, 0, true), "");
+            },
+        };
+        await monitor.StartAsync(CancellationToken.None);
+        try
+        {
+            Assert.True(await polled.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(monitor.Peek()?.Playing);
+            await Task.Delay(TimeSpan.FromMilliseconds(MediaMonitor.FreshForMs + 50));
+            Volatile.Write(ref fail, 1);
+
+            Assert.False(await monitor.Control("next", null));
+            Assert.Null(monitor.Peek());
+            Assert.False(await monitor.PauseAsync());
+        }
+        finally
+        {
+            await monitor.StopAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>Stands in for <c>playerctl --follow</c>: the test sends its lines and its end.</summary>
     private sealed class FakeFollow
     {
@@ -112,6 +146,23 @@ public sealed class MediaPollingTests
         }
 
         private sealed class Stop(FakeFollow f) : IDisposable { public void Dispose() => f.Disposed = true; }
+    }
+
+    private sealed class FakeExitFollow
+    {
+        public int Starts;
+        public readonly List<Action<int>> Exits = [];
+        public readonly List<Action> Ends = [];
+
+        public IDisposable? Start(Action<string> line, Action ended, Action<int> exited)
+        {
+            Starts++;
+            Exits.Add(exited);
+            Ends.Add(ended);
+            return new Stop();
+        }
+
+        private sealed class Stop : IDisposable { public void Dispose() { } }
     }
 
     private static MediaMonitor FollowedBy(FakeFollow follow, SemaphoreSlim polled) => new(NullLogger<MediaMonitor>.Instance)
@@ -136,6 +187,31 @@ public sealed class MediaPollingTests
         follow.Ended!();
         Assert.True(watch.Ask());
         Assert.Equal(2, follow.Starts);
+    }
+
+    [Fact]
+    public void ReplacedFollowerCannotChangeCrashRecoveryOrRetryItsSuccessor()
+    {
+        long now = 1_000;
+        var follow = new FakeExitFollow();
+        var recovered = 0;
+        using var watch = new ChangeWatch(follow.Start, _ => { }, 100_000, MediaMonitor.FollowRetryMs,
+            now: () => now,
+            onExit: code => code == 134 && Interlocked.Increment(ref recovered) > 0);
+
+        Assert.True(watch.Ask());
+        var outgoingExit = follow.Exits[0];
+        now += 100_000;
+        watch.Sweep();
+        Assert.True(watch.Ask());
+
+        outgoingExit(134);
+        Assert.Equal(0, recovered);
+        follow.Exits[1](134);
+        Assert.Equal(1, recovered);
+        follow.Ends[1]();
+        Assert.True(watch.Ask());
+        Assert.Equal(3, follow.Starts);
     }
 
     private const string PlayingLine = "p\tPlaying\tA\tX\tY\t10000000\t180000000\t\tp\t";

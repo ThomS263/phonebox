@@ -106,7 +106,7 @@ public sealed class MediaMonitor : BackgroundService
     /// when it cannot start. Replaced in tests; by default <c>playerctl --follow</c> when the real tools read (Linux).
     /// </summary>
     internal Func<Action<string>, Action, IDisposable?>? Follow { get; set; }
-    private readonly Func<Action<string>, Action, IDisposable?>? _linuxFollow;
+    private readonly Func<Action<string>, Action, Action<int>, IDisposable?>? _linuxFollow;
     private ChangeWatch? _follow; // made on the first request once the loop runs (tests set Follow after construction)
     private volatile bool _looping;
     private string? _followWoke; // the line that last woke the reader, and when (only the follower's reader thread)
@@ -114,10 +114,10 @@ public sealed class MediaMonitor : BackgroundService
     private volatile bool _disposed;
     private readonly object _ignoredPlayersGate = new();
     private readonly HashSet<string> _ignoredPlayers = [];
-    private sealed record PlayerctlStatuses(string Lines, bool Complete);
+    private sealed record PlayerctlStatuses(string Lines, string ReportedLines, bool Complete);
     private PlayerctlStatuses? _playerctlStatuses;
     private long _playerctlStatusReadAt = long.MinValue / 2;
-    private int _playerctlFollowerCrashed;
+    private long _ignoredPlayersRevision;
 
     public MediaMonitor(ILogger<MediaMonitor> log, ConfigStore? config = null) : this(log, null, config) { }
 
@@ -152,8 +152,12 @@ public sealed class MediaMonitor : BackgroundService
 
     // while a follower runs, the reading can be up to IdlePoll old; carried forward also once it stopped or ended, until
     // the next reading replaces it, so the bar does not jump back meanwhile
-    private MediaSnapshot? Reading() =>
-        Volatile.Read(ref _follow) is not null ? AsOfNow(_snap, System.Diagnostics.Stopwatch.GetTimestamp()) : _snap;
+    private MediaSnapshot? Reading()
+    {
+        if (_readFailed) return null;
+        return Volatile.Read(ref _follow) is not null
+            ? AsOfNow(_snap, System.Diagnostics.Stopwatch.GetTimestamp()) : _snap;
+    }
 
     /// <summary>
     /// A playing reading carried forward to <paramref name="now"/> (Stopwatch ticks) once it is over a second old. The panel
@@ -186,7 +190,7 @@ public sealed class MediaMonitor : BackgroundService
     {
         if (!IsStale(Interlocked.Read(ref _lastReading), Environment.TickCount64)) return;
         try { await Poll(onlyIfStale: true); }
-        catch (Exception ex) { log.LogDebug("media: {Msg}", ex.Message); }
+        catch (Exception ex) { _readFailed = true; log.LogDebug("media: {Msg}", ex.Message); }
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -197,7 +201,7 @@ public sealed class MediaMonitor : BackgroundService
             var failed = false;
             try { await Poll(ct: ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            catch (Exception ex) { log.LogDebug("media: {Msg}", ex.Message); _shown = null; failed = true; }
+            catch (Exception ex) { log.LogDebug("media: {Msg}", ex.Message); _shown = null; _readFailed = true; failed = true; }
             // while a follower reports changes, a reading every IdlePoll only covers what it did not report; without one
             // (no playerctl, it failed or ended) the reader reads every second, as before, and so it does after a reading
             // that failed (playerctl timed out): the follower already reported that change
@@ -209,11 +213,14 @@ public sealed class MediaMonitor : BackgroundService
     private ChangeWatch? FollowWatch()
     {
         if (Volatile.Read(ref _follow) is { } made) return made;
-        var start = Follow ?? (ReadPlatform is null ? _linuxFollow : null);
+        Func<Action<string>, Action, Action<int>, IDisposable?>? start = null;
+        Func<int, bool>? onExit = null;
+        if (Follow is { } testStart) start = (line, ended, _) => testStart(line, ended);
+        else if (ReadPlatform is null) { start = _linuxFollow; onExit = PlayerctlFollowerExited; }
         if (start is null || !_looping || _disposed) return null;
         // an end reads every second again at once
-        var watch = new ChangeWatch(start, FollowLine, WantedForMs, FollowRetryMs, started: () => _followWoke = null, ended: Wake,
-            retryDelay: () => Interlocked.Exchange(ref _playerctlFollowerCrashed, 0) != 0 ? 0 : FollowRetryMs);
+        var watch = new ChangeWatch(start, FollowLine, WantedForMs, FollowRetryMs,
+            started: () => _followWoke = null, ended: Wake, onExit: onExit);
         if (Interlocked.CompareExchange(ref _follow, watch, null) is { } other) return other;
         if (_disposed) { watch.Dispose(); return null; } // stopped meanwhile
         return watch;
@@ -251,12 +258,13 @@ public sealed class MediaMonitor : BackgroundService
             // new player's artwork is still loading)
             if (snap is null)
             {
-                if (!_readFailed) { _shown = null; Art = null; _macArtKey = ""; _macArtEncoded = ""; _macPositionKey = ""; _artUrl = ""; _artRetryAt = 0; _artBackoff = 0; }
+                _shown = null; Art = null; _macArtKey = ""; _macArtEncoded = ""; _macPositionKey = ""; _artUrl = ""; _artRetryAt = 0; _artBackoff = 0;
                 return;
             }
             if (_macSystemMedia)
             {
                 _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, null);
+                _readFailed = false;
                 return;
             }
             if (_macArtKey.Length > 0) { _macArtKey = ""; _macArtEncoded = ""; _artUrl = "\0"; }
@@ -290,6 +298,7 @@ public sealed class MediaMonitor : BackgroundService
                 else if (Art is null || Art.Mime != loaded.Mime || !Art.Bytes.AsSpan().SequenceEqual(loaded.Bytes)) { Art = loaded; _artId++; }
             }
             _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, _readPlayer);
+            _readFailed = false;
         }
         finally
         {
@@ -306,6 +315,7 @@ public sealed class MediaMonitor : BackgroundService
         if (Sh.Which("playerctl") is null)
         {
             if (!_warned) { _warned = true; log.LogInformation("media: install playerctl to show and control what is playing (sudo apt install playerctl)"); }
+            _readFailed = false;
             return (null, "");
         }
         RefreshIgnoredPlayers();
@@ -316,12 +326,12 @@ public sealed class MediaMonitor : BackgroundService
         if (result is null) { _readFailed = true; return (null, ""); }
         // keep whatever the exit code: playerctl prints the players it could read, then exits 1 when another one fails (a
         // player dropping off the bus, a hung tab); only complete lines count (PickPlayer)
-        _readFailed = IsPlayerctlCrashExit(result.ExitCode);
-        if (_readFailed) RecordStoppedPlayersAfterCrash(restartFollower: true);
+        var crashed = IsPlayerctlCrashExit(result.ExitCode);
+        if (crashed) { _readFailed = true; RecordStoppedPlayersAfterCrash(restartFollower: true); }
         var lines = result.Output;
         if (PickPlayer(lines, previous) is not { } f)
         {
-            if (!_readFailed) _readPlayer = null;
+            if (!crashed) { _readFailed = false; _readPlayer = null; }
             return (null, "");
         }
         _readPlayer = f[0];
@@ -343,11 +353,11 @@ public sealed class MediaMonitor : BackgroundService
     /// prints a line when a player changes, and once a second for the playing one (its position): only a line that says
     /// something new wakes the reader (<see cref="FollowLineChanged"/>).
     /// </summary>
-    private Func<Action<string>, Action, IDisposable?>? LinuxFollow() =>
+    private Func<Action<string>, Action, Action<int>, IDisposable?>? LinuxFollow() =>
         OperatingSystem.IsLinux()
-            ? (line, ended) => Sh.Which("playerctl") is { } path
+            ? (line, ended, exited) => Sh.Which("playerctl") is { } path
                 ? DesktopNotifications.WatchLines(path, PlayerctlReadArgs("--all-players", "--follow", "metadata", "--format", PlayerctlFormat),
-                    line, ended, "PhoneBox media follow", exited: PlayerctlFollowerExited)
+                    line, ended, "PhoneBox media follow", exited: exited)
                 : null
             : null;
 
@@ -366,6 +376,37 @@ public sealed class MediaMonitor : BackgroundService
         return existing.Where(stopped.Contains).ToArray();
     }
 
+    internal static string[] RetainIgnoredPlayersFromRefresh(IEnumerable<string> ignored, string? lines, bool complete,
+        long observedRevision, long currentRevision) =>
+        complete && observedRevision == currentRevision
+            ? RetainStoppedPlayers(ignored, lines)
+            : ignored.Distinct(StringComparer.Ordinal).ToArray();
+
+    internal static string MergeIgnoredPlayerStatusRows(string? previous, string? reported, IEnumerable<string> ignoredPlayers)
+    {
+        var ignored = ignoredPlayers.ToHashSet(StringComparer.Ordinal);
+        var current = StatusRows(reported);
+        var reportedInstances = current.Select(StatusInstance).ToHashSet(StringComparer.Ordinal);
+        return string.Join('\n', current.Concat(StatusRows(previous)
+            .Where(row => ignored.Contains(StatusInstance(row)) && !reportedInstances.Contains(StatusInstance(row)))));
+    }
+
+    private static string[] StatusRows(string? lines) =>
+        (lines ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.TrimEnd('\r'))
+            .Where(line =>
+            {
+                var tab = line.IndexOf('\t');
+                return tab > 0 && tab < line.Length - 1;
+            })
+            .ToArray();
+
+    private static string StatusInstance(string row)
+    {
+        var tab = row.IndexOf('\t');
+        return tab > 0 ? row[..tab] : "";
+    }
+
     internal static string[] PlayerctlReadArgs(IEnumerable<string> ignoredPlayers, params string[] args) =>
         ignoredPlayers.Distinct(StringComparer.Ordinal).ToArray() is { Length: > 0 } ignored
             ? [$"--ignore-player={string.Join(',', ignored)}", .. args]
@@ -376,23 +417,23 @@ public sealed class MediaMonitor : BackgroundService
         lock (_ignoredPlayersGate) return PlayerctlReadArgs(_ignoredPlayers, args);
     }
 
-    private void PlayerctlFollowerExited(int exitCode)
+    private bool PlayerctlFollowerExited(int exitCode)
     {
-        if (!IsPlayerctlCrashExit(exitCode)) return;
+        if (!IsPlayerctlCrashExit(exitCode)) return false;
         _readFailed = true;
-        if (RecordStoppedPlayersAfterCrash(restartFollower: false))
-            Interlocked.Exchange(ref _playerctlFollowerCrashed, 1);
+        return RecordStoppedPlayersAfterCrash(restartFollower: false);
     }
 
     private bool RecordStoppedPlayersAfterCrash(bool restartFollower)
     {
         var statuses = ReadPlayerctlStatuses(force: true);
         if (statuses is null) return false;
-        var stopped = StoppedPlayerInstances(statuses.Lines);
+        var stopped = StoppedPlayerInstances(statuses.ReportedLines);
         if (stopped.Length == 0) return false;
         bool added;
         lock (_ignoredPlayersGate)
         {
+            _ignoredPlayersRevision++;
             var before = _ignoredPlayers.Count;
             _ignoredPlayers.UnionWith(stopped);
             added = _ignoredPlayers.Count != before;
@@ -404,14 +445,16 @@ public sealed class MediaMonitor : BackgroundService
     private void RefreshIgnoredPlayers()
     {
         string[] ignored;
-        lock (_ignoredPlayersGate) ignored = [.. _ignoredPlayers];
+        long revision;
+        lock (_ignoredPlayersGate) { ignored = [.. _ignoredPlayers]; revision = _ignoredPlayersRevision; }
         if (ignored.Length == 0) return;
         var statuses = ReadPlayerctlStatuses(force: false);
         if (statuses is null || !statuses.Complete) return;
-        var retained = RetainStoppedPlayers(ignored, statuses.Lines).ToHashSet(StringComparer.Ordinal);
         var changed = false;
         lock (_ignoredPlayersGate)
         {
+            var retained = RetainIgnoredPlayersFromRefresh(ignored, statuses.Lines, statuses.Complete,
+                revision, _ignoredPlayersRevision).ToHashSet(StringComparer.Ordinal);
             foreach (var player in ignored)
                 if (!retained.Contains(player)) changed |= _ignoredPlayers.Remove(player);
             if (_ignoredPlayers.Count == 0) _playerctlStatuses = null;
@@ -424,14 +467,17 @@ public sealed class MediaMonitor : BackgroundService
         lock (_ignoredPlayersGate)
         {
             var now = Environment.TickCount64;
-            var minInterval = force ? 1000 : 10_000;
+            var minInterval = force ? 0 : 10_000;
             if (_playerctlStatuses is not null && now - _playerctlStatusReadAt < minInterval)
                 return _playerctlStatuses;
             _playerctlStatusReadAt = now;
             var result = Sh.RunKeepingResult("playerctl", "--all-players", "status", "--format", PlayerctlStatusFormat);
-            _playerctlStatuses = result is null
-                ? new(_playerctlStatuses?.Lines ?? "", false)
-                : new(result.Output, result.ExitCode == 0);
+            var reported = result?.Output ?? "";
+            var complete = result?.ExitCode == 0;
+            var lines = complete
+                ? reported
+                : MergeIgnoredPlayerStatusRows(_playerctlStatuses?.Lines, reported, _ignoredPlayers);
+            _playerctlStatuses = new(lines, reported, complete);
             return _playerctlStatuses;
         }
     }
@@ -1406,6 +1452,7 @@ public sealed class MediaMonitor : BackgroundService
     public async Task<bool> Control(string action, long? ms)
     {
         await RefreshIfIdle(); // which player to ask comes from the last reading
+        if (_readFailed) return false;
         bool ok;
         if (OperatingSystem.IsMacOS())
         {
@@ -1448,6 +1495,7 @@ public sealed class MediaMonitor : BackgroundService
     public async Task<bool> PauseAsync()
     {
         await RefreshIfIdle();
+        if (_readFailed) return false;
         // one read: the snapshot that says it plays and the player paused are the same one
         var shown = _shown;
         if (shown is not { Snap.Playing: true }) return false;
