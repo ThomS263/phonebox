@@ -69,6 +69,9 @@
          The result comes first: Android 12 and later show a text toast in two lines at most. -->
     <string name="safe_graphics_software">PhoneBox now draws the panel in software, which can be slower: it crashed again with the effects off, probably because of this phone\'s graphics driver. You can change this under Graphics in the page overview.</string>
     <string name="conn_direct_wifi_standby">Let the display sleep when the Wi-Fi agent stops answering</string>
+    <string name="conn_local_weather">Follow this phone for weather</string>
+    <string name="conn_local_weather_hint">While the panel is open, send approximate coordinates to Open-Meteo for forecasts. If location is unavailable, use the saved city.</string>
+    <string name="weather_here">Current location</string>
     <string name="bridge_players_title">Player order</string>
     <string name="bridge_players_help">Choose the order of the player icons shown in Now playing. You can also hold and drag an icon on the panel.</string>
     <string name="bridge_players_empty">No media players found on this phone.</string>

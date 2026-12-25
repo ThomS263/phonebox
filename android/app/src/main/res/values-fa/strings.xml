@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">بازنشانی ترتیب</string>
     <string name="bridge_players_up">انتقال %1$s به بالا</string>
     <string name="bridge_players_down">انتقال %1$s به پایین</string>
+    <string name="conn_local_weather">آب‌وهوا بر اساس مکان گوشی</string>
+    <string name="conn_local_weather_hint">وقتی پنل باز است مکان تقریبی به Open-Meteo فرستاده می‌شود. اگر مکان در دسترس نباشد از شهر ذخیره‌شده استفاده می‌شود.</string>
+    <string name="weather_here">مکان فعلی</string>
 </resources>

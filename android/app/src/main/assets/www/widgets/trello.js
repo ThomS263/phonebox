@@ -74,7 +74,7 @@ function row(card, canOpen, open) {
 W.trello = {
   needs: ['tick'],
   create(box, { o, w, page }) {
-    if (o.source === 'github') return createTaskLists(box, { w, page });
+    if (o.source === 'github') return createTaskLists(box, { o, w, page });
     const todo = o.source === 'todo';
     const path = todo ? '/todo?widget=' + encodeURIComponent(page.id + '/' + w.id) : '/trello';
     const listed = listedBoards(o.boards);

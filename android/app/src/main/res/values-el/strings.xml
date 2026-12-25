@@ -67,4 +67,7 @@
     <string name="bridge_players_reset">Επαναφορά σειράς</string>
     <string name="bridge_players_up">Μετακίνηση %1$s επάνω</string>
     <string name="bridge_players_down">Μετακίνηση %1$s κάτω</string>
+    <string name="conn_local_weather">Καιρός στην τοποθεσία του κινητού</string>
+    <string name="conn_local_weather_hint">Με ανοιχτό τον πίνακα στέλνεται η κατά προσέγγιση τοποθεσία στο Open-Meteo. Αν δεν είναι διαθέσιμη, χρησιμοποιείται η αποθηκευμένη πόλη.</string>
+    <string name="weather_here">Τρέχουσα τοποθεσία</string>
 </resources>

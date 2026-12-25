@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Volgorde herstellen</string>
     <string name="bridge_players_up">%1$s omhoog verplaatsen</string>
     <string name="bridge_players_down">%1$s omlaag verplaatsen</string>
+    <string name="conn_local_weather">Weer op de locatie van de telefoon</string>
+    <string name="conn_local_weather_hint">Terwijl het paneel open is, gaat de geschatte locatie naar Open-Meteo. Zonder locatie wordt de opgeslagen stad gebruikt.</string>
+    <string name="weather_here">Huidige locatie</string>
 </resources>

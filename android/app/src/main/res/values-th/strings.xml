@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">รีเซ็ตลำดับ</string>
     <string name="bridge_players_up">ย้าย %1$s ขึ้น</string>
     <string name="bridge_players_down">ย้าย %1$s ลง</string>
+    <string name="conn_local_weather">สภาพอากาศตามตำแหน่งโทรศัพท์</string>
+    <string name="conn_local_weather_hint">ขณะเปิดแผง จะส่งตำแหน่งโดยประมาณไปยัง Open-Meteo หากระบุตำแหน่งไม่ได้จะใช้เมืองที่บันทึกไว้</string>
+    <string name="weather_here">ตำแหน่งปัจจุบัน</string>
 </resources>

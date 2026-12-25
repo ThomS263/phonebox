@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Setel ulang urutan</string>
     <string name="bridge_players_up">Pindahkan %1$s ke atas</string>
     <string name="bridge_players_down">Pindahkan %1$s ke bawah</string>
+    <string name="conn_local_weather">Cuaca sesuai lokasi ponsel</string>
+    <string name="conn_local_weather_hint">Saat panel terbuka, perkiraan lokasi dikirim ke Open-Meteo. Jika lokasi tidak tersedia, kota tersimpan digunakan.</string>
+    <string name="weather_here">Lokasi saat ini</string>
 </resources>

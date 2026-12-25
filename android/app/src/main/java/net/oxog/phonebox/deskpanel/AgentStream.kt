@@ -16,6 +16,8 @@ class AgentStream(
      *  connection that opened. The defaults give a fixed 2 s; the panel's stream backs off to 30 s (#1035). */
     private val retryMinMs: Long = 2000,
     private val retryMaxMs: Long = 2000,
+    /** The first failures in a row that wait only a second, before those waits: a restarted agent is back in seconds (#2441). */
+    private val quickRetries: Int = 0,
     /** Wait after the agent answers 403 (the computer's bridge switch is off). */
     private val refusedRetryMs: Long = 2000,
     /** Called for every failed attempt with the HTTP status the agent answered, or null when it could not be reached. */
@@ -168,19 +170,20 @@ class AgentStream(
             // under the gate, like dispatch: stop() then waits for a report in flight, and none is made after it returns (a late
             // one would overwrite the state of a stopped or replacement stream). [onFailure] must not block either.
             else if (failed) synchronized(gate) { if (alive()) onFailure?.invoke(failedWith) }
-            val wait = retryWait(opened, failedWith, failures, retryMinMs, retryMaxMs, refusedRetryMs)
+            val wait = retryWait(opened, failedWith, failures, retryMinMs, retryMaxMs, refusedRetryMs, quickRetries)
             if (!opened) failures++
             if (alive()) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
         }
     }
 
     companion object {
-        /** The wait before the next attempt: short after a connection that opened, [refusedMs] after a 403, else [minMs]
-         *  doubled per failure in a row ([failures] before this one), at most [maxMs]. */
-        fun retryWait(opened: Boolean, failedWith: Int?, failures: Int, minMs: Long, maxMs: Long, refusedMs: Long): Long = when {
+        /** The wait before the next attempt: short after a connection that opened, [refusedMs] after a 403, a second for
+         *  the first [quick] failures in a row ([failures] before this one), else [minMs] doubled per failure, at most [maxMs]. */
+        fun retryWait(opened: Boolean, failedWith: Int?, failures: Int, minMs: Long, maxMs: Long, refusedMs: Long, quick: Int = 0): Long = when {
             opened -> 300L
             failedWith == 403 -> refusedMs
-            else -> minOf(maxMs, minMs shl minOf(failures, 16))
+            failures < quick -> 1000L
+            else -> minOf(maxMs, minMs shl minOf(failures - quick, 16))
         }
 
         /** How long the panel's stream stays on Wi-Fi before it looks for USB again. */

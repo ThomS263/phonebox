@@ -55,6 +55,7 @@ preview data and catalog entries do not replace those checks.
    creation does not install external applications or create executable bindings automatically.
 
 In the Media remote widget options, turn on **Hide widget title** to make more room for the track and playback controls.
+With no source selected, the remote follows the session that is playing, and stays on it when it is paused. A manually selected source takes precedence while available. A pinned remote stays on its player.
 
 Turn on **Show media sources** in the Media remote widget options to put a source picker in its header.
 It shares the standalone **Media sources** selection. Tapping a badge selects a player. Playback continues in its current state. The picker hides for a pinned player or when fewer than two players are available.

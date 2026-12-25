@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Repor ordem</string>
     <string name="bridge_players_up">Mover %1$s para cima</string>
     <string name="bridge_players_down">Mover %1$s para baixo</string>
+    <string name="conn_local_weather">Usar a localização do telemóvel para a meteorologia</string>
+    <string name="conn_local_weather_hint">Com o painel aberto, envia a localização aproximada ao Open-Meteo. Se indisponível, usa a cidade guardada.</string>
+    <string name="weather_here">Localização atual</string>
 </resources>

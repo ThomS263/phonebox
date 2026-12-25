@@ -3,7 +3,7 @@
 With **GitHub** as its source, the **Task board** widget shows the task lists (`- [ ]`) of your GitHub issues. You choose
 the repositories once; after that a label on an issue decides what is on the phone, without a visit to Settings.
 
-It is read-only. The agent never changes anything on GitHub.
+It only reads, unless you let a widget [tick tasks](#tick-a-task-from-the-phone).
 
 ## Set it up
 
@@ -21,6 +21,22 @@ Take the label off or close the issue, and its list goes away.
 - **Swipe the title bar** sideways, or tap ‹ and ›, for the next issue. A swipe anywhere else on the card turns the page.
 - **Tap the title** to choose from all the issues. With more than five, a counter takes the place of the dots.
 - Each widget remembers its issue. When that one is closed or loses its label, the next one shows.
+
+## Tick a task from the phone
+
+Off by default. Turn on **Tick tasks from the phone** in the widget's settings, and a tap on a task ticks or unticks it on
+GitHub, as a click on its box there does. Anyone who can use the panel can then do it, under your GitHub account. Each
+widget has its own switch.
+
+The agent reads the issue again right before it writes, and changes only the character in that task's box. It changes
+nothing, and the widget says so, when:
+
+- the task's line is no longer in the issue as shown, or the issue was closed or lost its label;
+- the same line is in the issue more than once, so it can't tell which one you mean;
+- your account may not edit the issue.
+
+GitHub takes an issue's text as a whole. An edit someone saves on GitHub in the instant between that reading and the
+write is overwritten; it stays in the issue's edit history.
 
 ## Which lines are tasks
 
@@ -48,4 +64,6 @@ of each; the count in the title is of all of them.
   not read or store a token. Repositories on GitHub Enterprise are not supported.
 - The phone gets each issue's number and title, and its tasks with whether they are done. Never the rest of the issue,
   its comments or the address behind a link, nor the repository's name unless a title or task spells it out. **Titles and tasks can come from private repositories.**
+- A tick sends the issue's whole text back to GitHub with that one box changed. It goes to `gh` on its standard input, not in
+  its command line. The phone only names the issue and the task by an id.
 - Everything stays in memory, and none of it is written to the log.

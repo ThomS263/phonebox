@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Restablecer orden</string>
     <string name="bridge_players_up">Subir %1$s</string>
     <string name="bridge_players_down">Bajar %1$s</string>
+    <string name="conn_local_weather">Usar la ubicación del teléfono para el tiempo</string>
+    <string name="conn_local_weather_hint">Con el panel abierto, se envía la ubicación aproximada a Open-Meteo. Si no está disponible, se usa la ciudad guardada.</string>
+    <string name="weather_here">Ubicación actual</string>
 </resources>

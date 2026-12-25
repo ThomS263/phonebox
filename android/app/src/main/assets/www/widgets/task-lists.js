@@ -1,14 +1,15 @@
-import { api, h, haptic, t, store, PREVIEW } from '../main.js';
+import { api, h, haptic, t, toast, store, PREVIEW } from '../main.js';
 import { every } from './helpers.js';
 
 // ---------------------------------------------------------------- Task board with GitHub as its source
 // The task lists of the open issues that carry a label (docs/GITHUB-TASKS.md). The agent reads them with gh and answers
 // /api/task-lists for this widget: each issue's number, title and tasks, as plain text. One issue shows at a time; a
 // sideways swipe on the title bar or its arrows show the next one, and a tap on the title lists them all. Everywhere
-// else on the card a swipe turns the page as usual.
+// else on the card a swipe turns the page as usual. With the widget's own switch on, a tap on a task ticks it on GitHub.
 
 const MAX_DOTS = 5; // more issues than this: "2 / 9" instead of dots
 const PROBLEMS = { setup: 'w.tasks.setup', noGh: 'w.tasks.noGh', signedOut: 'w.tasks.signedOut', refused: 'w.tasks.refused', failed: 'w.tasks.failed' };
+const TICK_PROBLEMS = { ...PROBLEMS, off: 'w.tasks.tickOff', changed: 'w.tasks.tickChanged', twice: 'w.tasks.tickTwice', refused: 'w.tasks.tickRefused' };
 
 /**
  * Which list shows: the chosen one, or, once it is gone (its issue was closed or lost its label), the one that took its
@@ -21,11 +22,13 @@ export function shownList(lists, saved) {
   return Math.max(0, Math.min(at, lists.length - 1));
 }
 
-export function createTaskLists(box, { w, page }) {
+export function createTaskLists(box, { o, w, page }) {
   const widget = `${page?.id || ''}/${w?.id || ''}`;
   const key = 'tl:' + widget;
   let saved = store.get(key, null);
   let data = null, failed = false, picking = false, lastKey = '', swiped = 0;
+  let writing = null, gone = false; // the task being ticked, as { id, done }; the widget was taken away
+  const canTick = o?.tick === true && !PREVIEW; // the agent checks the switch again
   const bar = h('div', 'tl-bar');
   const body = h('div', 'tb-body');
   box.classList.add('tl');
@@ -82,13 +85,38 @@ export function createTaskLists(box, { w, page }) {
   };
   const drawTasks = (list) => {
     const rows = list.tasks.map((task) => {
-      const mark = h('span', 'tl-box', task.done ? '✓' : '');
+      const busy = canTick && writing?.id === task.id, done = busy ? writing.done : task.done;
+      const cls = 'tl-task' + (done ? ' done' : '') + (busy ? ' busy' : '');
+      const mark = h('span', 'tl-box', done ? '✓' : ''), text = h('span', 'tl-text', task.text);
+      if (canTick) {
+        const b = button(cls, 'task:' + task.id, task.text, () => setDone(list, task), mark, text);
+        b.setAttribute('role', 'checkbox');
+        b.setAttribute('aria-checked', String(done));
+        b.setAttribute('aria-busy', String(busy));
+        return b;
+      }
       mark.setAttribute('role', 'img');
-      mark.setAttribute('aria-label', t(task.done ? 'w.tasks.done' : 'w.tasks.open'));
-      return h('div', 'tl-task' + (task.done ? ' done' : ''), mark, h('span', 'tl-text', task.text));
+      mark.setAttribute('aria-label', t(done ? 'w.tasks.done' : 'w.tasks.open'));
+      return h('div', cls, mark, text);
     });
     if (list.total > list.tasks.length) rows.push(h('div', 'tl-note', `+${list.total - list.tasks.length}`));
     return rows.length ? rows : [h('div', 'empty', t('w.tasks.noTasks'))];
+  };
+  // One at a time. The agent answers with the lists as GitHub has them now, whether the task was ticked or not
+  const setDone = async (list, task) => {
+    if (writing) return;
+    writing = { id: task.id, done: !task.done };
+    haptic();
+    render();
+    // the agent reads the issue, then writes it, and may be busy reading the others first
+    const r = await api(`/task-lists/tick?widget=${encodeURIComponent(widget)}&list=${encodeURIComponent(list.id)}&task=${encodeURIComponent(task.id)}&done=${!task.done}`,
+      'POST', 65_000).catch(() => null);
+    writing = null;
+    if (gone) return;
+    if (r?.board) { newest++; data = r.board; failed = false; } // a reading still under way is older than this
+    render();
+    if (r?.result !== 'ok') toast(t(TICK_PROBLEMS[r?.result] || 'panel.pcNoAnswer'), 'err');
+    if (!r) refresh(); // it may have been ticked all the same
   };
   const drawPicker = (all, i) => all.map((l, n) => {
     const b = button('tl-pick' + (n === i ? ' on' : ''), 'pick:' + l.id, `${l.title}, ${l.done}/${l.total}`, () => choose(n),
@@ -103,7 +131,7 @@ export function createTaskLists(box, { w, page }) {
 
   const render = () => {
     const state = failed || !data ? '' : data.state;
-    const next = JSON.stringify([failed, data?.state, data?.lists, data?.unreadable, picking, saved, rtl()]);
+    const next = JSON.stringify([failed, data?.state, data?.lists, data?.unreadable, picking, saved, writing, rtl()]);
     if (next === lastKey) return;
     lastKey = next;
     const all = failed ? [] : lists();
@@ -151,5 +179,5 @@ export function createTaskLists(box, { w, page }) {
   // the panel was refreshed: read again now, and every 5 seconds until the agent has GitHub's new answer (updating)
   const refresh = () => { tick = poll(); tick(); };
   window.addEventListener('phonebox-refresh', refresh);
-  return { update: () => { tick(); render(); }, destroy: () => { newest++; window.removeEventListener('phonebox-refresh', refresh); } };
+  return { update: () => { tick(); render(); }, destroy: () => { gone = true; newest++; window.removeEventListener('phonebox-refresh', refresh); } };
 }

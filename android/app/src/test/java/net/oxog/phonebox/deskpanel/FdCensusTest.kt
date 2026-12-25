@@ -68,7 +68,10 @@ class FdCensusTest {
     @Test
     fun thePanelStreamBacksOffToThirtySecondsWhileItFails() {
         val max = MainActivity.PANEL_STREAM_RETRY_MAX_MS
-        val waits = (0..6).map { AgentStream.retryWait(false, null, it, 2000, max, 2000) }
+        val quick = MainActivity.PANEL_STREAM_QUICK_RETRIES
+        // a second each while a restarted agent may come back (#2441), then the back-off
+        assertEquals(List(quick) { 1000L }, (0 until quick).map { AgentStream.retryWait(false, null, it, 2000, max, 2000, quick) })
+        val waits = (0..6).map { AgentStream.retryWait(false, null, quick + it, 2000, max, 2000, quick) }
         assertEquals(listOf(2000L, 4000L, 8000L, 16000L, 30000L, 30000L, 30000L), waits)
         assertEquals(300L, AgentStream.retryWait(true, null, 5, 2000, max, 2000))   // after a connection that opened
         assertEquals(2000L, AgentStream.retryWait(false, 403, 5, 2000, max, 2000))  // the bridge switch is off

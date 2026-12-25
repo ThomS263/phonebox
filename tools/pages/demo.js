@@ -1424,14 +1424,24 @@
       ] } });
     }
     // Task board with GitHub as its source: made-up task lists. pb-demo-tasks replaces them (the UI tests)
-    if (path === '/api/task-lists') {
+    if (path === '/api/task-lists' || (path === '/api/task-lists/tick' && method === 'POST')) {
       const list = (id, number, title, done, ...open) => ({ id, number, title, done: done.length, total: done.length + open.length,
-        tasks: [...done.map((text) => ({ text, done: true })), ...open.map((text) => ({ text, done: false }))] });
-      return json(store.get('pb-demo-tasks', null) || { state: 'ok', unreadable: 0, updated: now() - 60000, lists: [
+        tasks: [...done.map((text) => ({ text, done: true })), ...open.map((text) => ({ text, done: false }))].map((x, i) => ({ id: id + i, ...x })) });
+      const board = store.get('pb-demo-tasks', null) || { state: 'ok', unreadable: 0, updated: now() - 60000, lists: [
         list('a1', 42, 'New sign-in page', ['Draw the new form', 'Check the password rules'], 'Write the error messages', 'Test on a small screen', 'Update the guide'),
         list('b2', 40, 'Release 2.0', ['Freeze the features'], 'Write the release notes', 'Try the installer'),
         list('c3', 31, 'Faster start-up', ['Measure it'], 'Load the pictures later'),
-      ] });
+      ] };
+      if (path === '/api/task-lists') return json(board);
+      // pb-demo-tick: the problem the UI tests want instead of a tick
+      const result = store.get('pb-demo-tick', 'ok');
+      const its = board.lists.find((l) => l.id === q.get('list')), task = its?.tasks.find((x) => x.id === q.get('task'));
+      if (result === 'ok' && task) {
+        task.done = q.get('done') === 'true';
+        its.done = its.tasks.filter((x) => x.done).length;
+        store.set('pb-demo-tasks', board);
+      }
+      return json({ result, board });
     }
     // Gitea: made-up pull requests (two waiting for a review, two of the user's own with a CI state)
     if (path === '/api/gitea') {

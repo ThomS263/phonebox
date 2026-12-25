@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Resetează ordinea</string>
     <string name="bridge_players_up">Mută %1$s mai sus</string>
     <string name="bridge_players_down">Mută %1$s mai jos</string>
+    <string name="conn_local_weather">Vremea în funcție de locația telefonului</string>
+    <string name="conn_local_weather_hint">Cât timp panoul este deschis, locația aproximativă este trimisă la Open-Meteo. Dacă lipsește, se folosește orașul salvat.</string>
+    <string name="weather_here">Locația actuală</string>
 </resources>

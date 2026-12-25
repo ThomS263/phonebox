@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">순서 초기화</string>
     <string name="bridge_players_up">%1$s 위로 이동</string>
     <string name="bridge_players_down">%1$s 아래로 이동</string>
+    <string name="conn_local_weather">휴대전화 위치에 따른 날씨</string>
+    <string name="conn_local_weather_hint">패널이 열려 있을 때 대략적인 위치를 Open-Meteo에 전송합니다. 위치를 알 수 없으면 저장된 도시를 사용합니다.</string>
+    <string name="weather_here">현재 위치</string>
 </resources>

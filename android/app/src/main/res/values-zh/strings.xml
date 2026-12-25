@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">重置顺序</string>
     <string name="bridge_players_up">将 %1$s 上移</string>
     <string name="bridge_players_down">将 %1$s 下移</string>
+    <string name="conn_local_weather">根据手机位置显示天气</string>
+    <string name="conn_local_weather_hint">面板打开时会将大致位置发送给 Open-Meteo。无法获取位置时使用已保存的城市。</string>
+    <string name="weather_here">当前位置</string>
 </resources>

@@ -98,6 +98,21 @@ public sealed class FrontTitleAndSiteRuleTests : IDisposable
         Assert.Contains(_push.Since(0), e => e.Kind == "back");
     }
 
+    [Theory]
+    [InlineData("Lofi beats secret", "Someone", true, true)]
+    [InlineData("Other", "DAFT PUNK secret", true, true)]  // the artist counts too
+    [InlineData("Lofi beats", "Someone", false, false)]    // paused
+    [InlineData("Other", "Someone", true, false)]
+    public void WhatPlaysIsMatchedByTitleOrArtistAndNotTold(string title, string artist, bool playing, bool holds)
+    {
+        var engine = Engine("""{"id":"m","name":"M","when":"media-title","match":"lofi|daft punk","then":"goto","page":"music","whileActive":true}""");
+        engine.MediaProbe = () => new MediaSnapshot("Spotify", title, artist, "", playing, 0, 0, 0, false);
+        engine.Evaluate();
+        Assert.Equal(holds, engine.Active().Contains("m"));
+        Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(_push.Since(0)));
+        Assert.DoesNotContain(_log.All, l => l.Contains("secret"));
+    }
+
     [Fact]
     public void EitherTheTitleOrTheAddressIsEnoughInAnAnyGroup()
     {
@@ -111,10 +126,12 @@ public sealed class FrontTitleAndSiteRuleTests : IDisposable
     [Theory]
     [InlineData("title-in-front")]
     [InlineData("url-in-front")]
+    [InlineData("media-title")]
     public void ARuleWithNothingToMatchStaysOff(string when)
     {
         var engine = Engine($$"""{"id":"nas","name":"NAS","when":"{{when}}","then":"goto","page":"nas","whileActive":true}""");
         engine.TitleProbe = engine.UrlProbe = () => "example.com";
+        engine.MediaProbe = () => new MediaSnapshot("Spotify", "A title", "An artist", "", true, 0, 0, 0, false);
         engine.Evaluate();
         Assert.Empty(engine.Active());
     }

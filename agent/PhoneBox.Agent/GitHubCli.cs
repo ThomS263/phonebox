@@ -60,6 +60,15 @@ internal static class GitHubCli
         return new GhRun(result.ExitCode, result.Output, result.Error);
     }
 
+    /// <summary>Runs gh with a text on its standard input: for one too long for a command line, or that must not show in one.</summary>
+    internal static async Task<GhRun> RunAsync(string[] args, string stdin, CancellationToken ct)
+    {
+        var start = StartInfo(args);
+        start.StandardInputEncoding = GhEncoding;
+        var result = await ToolProcess.RunAsync(start, TimeSpan.FromSeconds(20), ct, stdin);
+        return new GhRun(result.ExitCode, result.Output, result.Error);
+    }
+
     private static ProcessStartInfo StartInfo(string[] args)
     {
         var psi = new ProcessStartInfo("gh")

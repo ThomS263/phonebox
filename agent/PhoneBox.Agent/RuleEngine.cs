@@ -563,6 +563,13 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
                 var ok = m is { Playing: true } && (names.Length == 0 || names.Any(n => m.App.Contains(n, StringComparison.OrdinalIgnoreCase)));
                 return ok ? (true, string.IsNullOrEmpty(m!.Artist) ? m.Title : $"{m.Title} · {m.Artist}") : (false, "");
             }
+            // like a window's title below: what matched stays out of the detail, which goes to the phone and into the log
+            case "media-title":
+            {
+                var m = MediaProbe is not null ? MediaProbe() : media.Snapshot();
+                return (m is { Playing: true } && names.Any(n => (m.Title ?? "").Contains(n, StringComparison.OrdinalIgnoreCase)
+                    || (m.Artist ?? "").Contains(n, StringComparison.OrdinalIgnoreCase)), "");
+            }
             case "process-running":
             {
                 var procs = Processes();
@@ -869,6 +876,9 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
 
     /// <summary>For tests: a fake window title and browser address instead of the OS probes.</summary>
     internal Func<string?>? TitleProbe, UrlProbe;
+
+    /// <summary>For tests: what plays, instead of the computer's media session.</summary>
+    internal Func<MediaSnapshot?>? MediaProbe;
 
     /// <summary>
     /// A new pass looks at the window in front afresh; while no rule asks for its title or address, neither is kept.

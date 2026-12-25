@@ -1,4 +1,4 @@
-import { $, I18n, LOCALE, PREVIEW, alarmWake, api, bridge, buildLayout, buzz, cfg, cfgVersion, chime, clockPeriod, configMark, configReadSince, eInk, fmtClock, fmtDur, fmtTime, h, en, haptic, icon, idle, labelled, loadConfig, localWriteStored, pad, r1, rich, store, t, tick, toast, tp, clockNow, wallNow } from '../main.js';
+import { $, dayToday, I18n, LOCALE, PREVIEW, alarmWake, api, bridge, buildLayout, buzz, cfg, cfgVersion, chime, clockPeriod, configMark, configReadSince, eInk, fmtClock, fmtDur, fmtTime, h, en, haptic, icon, idle, labelled, loadConfig, localWriteStored, pad, r1, rich, store, t, tick, toast, tp, clockNow, wallNow } from '../main.js';
 import { W } from '../registry.js';
 import { dialEl, lines } from './helpers.js';
 const tr = (...args) => t(...args); // some widgets below name a local `t` (a timer element), which hides the translator
@@ -224,14 +224,19 @@ W.counter = {
   needs: ['tick'],
   create(box, { o, page, w }) {
     const key = `ct:${page.id}/${w.id}`;
-    let st = store.get(key, null) || { n: 0, day: new Date().toDateString() };
+    let st = store.get(key, null) || { n: 0, day: dayToday() };
     const step = Number(o.step) || 1;
     const num = h('div', 'ct-n'), minus = labelled(h('button', 'pb', '−'), `${o.label || tp('Counter')} −${step}`), plus = labelled(h('button', 'pb main', '+'), `${o.label || tp('Counter')} +${step}`), reset = h('button', 'mini-btn', tp('Reset'));
     box.style.setProperty('--q', o.color || 'var(--gpuclock)');
     box.append(h('div', 'timer-layout', h('div', 'w-title', o.label || en('Counter'), reset), num, h('div', 'pomo-btns', minus, plus)));
     // "Start from zero every day" also when the panel stays open over midnight (it is never rebuilt then)
-    const fresh = () => { const today = new Date().toDateString(); if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; } };
-    const set = (n) => { st.n = n; st.day = new Date().toDateString(); store.set(key, st); num.textContent = st.n; };
+    const fresh = () => {
+      const today = dayToday();
+      if (!today) return;
+      if (!st.day) { st.day = today; if (st.n) store.set(key, st); } // counted before the day was known
+      else if (o.daily !== false && st.day !== today) { st = { n: 0, day: today }; num.textContent = st.n; }
+    };
+    const set = (n) => { st.n = n; st.day = dayToday() || st.day; store.set(key, st); num.textContent = st.n; };
     plus.addEventListener('click', () => { haptic(); fresh(); set(st.n + step); });
     minus.addEventListener('click', () => { haptic(); fresh(); set(st.n - step); });
     reset.addEventListener('click', () => { haptic(); set(0); });
@@ -264,8 +269,9 @@ W['water-intake'] = {
       remaining.textContent = text('{amount} remaining').replace('{amount}', () => ml(Math.max(0, goal - state.total)));
     };
     const fresh = now => {
-      const day = now.toDateString();
-      if (state?.day === day && state.interval === interval) return;
+      const day = dayToday() || state?.day || null;
+      if (state && !state.day && day) { state.day = day; save(); } // logged before the day was known
+      if (state && state.day === day && state.interval === interval) return;
       state = { day, total: state?.day === day ? state.total : 0, interval, due: interval ? +now + interval : null };
       save();
       render();
@@ -438,7 +444,7 @@ W.checklist = {
   create(box, { o, page, w }) {
     let items = clItems(o.items);
     const key = `cl:${page.id}/${w.id}`;
-    const day = () => new Date().toDateString();
+    const day = dayToday;
     const stored = store.get(key, null);
     let st = stored || { day: day(), done: [] };
     let migrated = false;
@@ -461,7 +467,12 @@ W.checklist = {
       return true;
     };
     if ((sync() || migrated) && stored && !PREVIEW) store.set(key, st);
-    const fresh = () => { if (o.daily !== false && st.day !== day()) st = { day: day(), done: [], items: [...items] }; };
+    const fresh = () => {
+      const today = day();
+      if (!today) return;
+      if (!st.day) { st.day = today; if (st.done.length && !PREVIEW) store.set(key, st); } // ticked before the day was known
+      else if (o.daily !== false && st.day !== today) st = { day: today, done: [], items: [...items] };
+    };
     const head = h('span', 'w-sub');
     const list = h('div', 'cl-list');
     const title = h('div', 'w-title', o.title || t('time.today'), head);
@@ -479,7 +490,7 @@ W.checklist = {
           haptic();
           fresh();
           st.done = st.done.includes(i) ? st.done.filter((x) => x !== i) : [...st.done, i];
-          st.day = day();
+          st.day = day() || st.day;
           st.items = [...items];
           store.set(key, st);
           render();

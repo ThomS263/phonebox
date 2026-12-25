@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Скинути порядок</string>
     <string name="bridge_players_up">Перемістити %1$s вище</string>
     <string name="bridge_players_down">Перемістити %1$s нижче</string>
+    <string name="conn_local_weather">Погода за місцем перебування телефону</string>
+    <string name="conn_local_weather_hint">Поки панель відкрита, приблизні координати надсилаються до Open-Meteo. Якщо їх немає, використовується збережене місто.</string>
+    <string name="weather_here">Поточне місцезнаходження</string>
 </resources>

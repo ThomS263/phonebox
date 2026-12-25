@@ -15,6 +15,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request that changes documentation only skips the long jobs (#2430). Everything else runs them: any other
+  # file, a failure here, and every push to main, manual run and release. There this job looks at nothing, but still
+  # runs: a skipped job could make GitHub skip the jobs that come after it, up to the release's own.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2   # the merge commit and the branch it goes into
+      - id: detect
+        if: github.event_name == 'pull_request'
+        run: python3 tools/docs-only.py >> "$GITHUB_OUTPUT"
+
   metadata:
     name: Release metadata
     runs-on: ubuntu-latest
@@ -23,9 +40,12 @@ jobs:
       - run: |
           python3 tools/check-release.py
           python3 tools/test-winget-manifests.py
+          python3 tools/test-docs-only.py
 
   android:
     name: Android panel (APK)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +80,8 @@ jobs:
 
   ui-shards:
     name: UI tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,23 +126,32 @@ jobs:
             ui-test-report/
             tools/ui-tests/test-results/
 
-  # Branch protection requires this exact check name, including when a shard fails.
+  # One check for all shards, under a name that stays the same. Skipped shards pass only when the changes job succeeded
+  # and said that the pull request changes documentation only.
   ui:
     name: UI tests (panel and settings in a browser)
-    needs: ui-shards
+    needs: [changes, ui-shards]
     if: always()
     runs-on: ubuntu-24.04
+    env:
+      SKIPPED: ${{ needs.ui-shards.result == 'skipped' && needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true' }}
     steps:
       - name: Require every shard to succeed
-        if: needs.ui-shards.result != 'success'
+        if: needs.ui-shards.result != 'success' && env.SKIPPED != 'true'
         run: exit 1
+      - name: Documentation only, no UI tests needed
+        if: env.SKIPPED == 'true'
+        run: echo "This pull request changes documentation only."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SKIPPED != 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.SKIPPED != 'true'
         with:
           pattern: ui-manifest-*
           merge-multiple: true
           path: ui-manifests
       - name: Check that every UI test ran in exactly one shard
+        if: env.SKIPPED != 'true'
         run: node tools/ui-tests/shard-manifest.js ui-manifests "${{ needs.ui-shards.outputs.count }}"
 
   dsh-plugin:
@@ -134,6 +165,8 @@ jobs:
 
   agent:
     name: Agent (${{ matrix.rid }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:

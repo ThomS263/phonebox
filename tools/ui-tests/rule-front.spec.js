@@ -22,6 +22,23 @@ test('the title and the website are two conditions of their own, and either can 
     'When the window in front has a title (matching Tower) or a website is open in front (matching 192.168.1.50), show a notification.');
 });
 
+test('what plays is a condition by title or artist', async ({ page }) => {
+  await page.goto('/panel/');
+  await page.evaluate(async () => {
+    localStorage.clear();
+    const config = await (await fetch('/api/settings')).json();
+    config.display.language = 'en';
+    config.rules = [{ id: 'm', name: 'M', enabled: true, when: 'media-playing', then: 'notify', whileActive: false }];
+    localStorage.setItem('pb-demo-config', JSON.stringify(config));
+  });
+  await page.goto('/settings/#rules');
+  const card = page.locator('#ruleList > .rule').first();
+  await card.locator('select').first().selectOption('media-title');
+  const names = page.getByPlaceholder('part of the title or artist, e.g. Lofi|Daft Punk');
+  await names.fill('Lofi');
+  await expect(card.locator(':scope > .rsentence')).toHaveText('When a certain title is playing (matching Lofi), show a notification.');
+});
+
 test('the website condition is offered on Windows only, and a saved one stays', async ({ page }) => {
   await page.goto('/panel/');
   await page.evaluate(async () => {

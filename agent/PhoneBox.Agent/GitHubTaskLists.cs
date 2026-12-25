@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PhoneBox.Agent;
 
@@ -10,7 +11,11 @@ namespace PhoneBox.Agent;
 /// lists apart (issue 7 of two repositories); it names no repository. <paramref name="Done"/> and <paramref name="Total"/>
 /// count every task, also the ones past <see cref="GitHubTaskLists.MaxTasks"/>.
 /// </summary>
-public sealed record GitHubTaskList(string Id, int Number, string Title, int Done, int Total, IReadOnlyList<TaskLine> Tasks);
+public sealed record GitHubTaskList(string Id, int Number, string Title, int Done, int Total, IReadOnlyList<TaskLine> Tasks)
+{
+    /// <summary>GitHub's own id of the issue, to read and change this one again. It stays on this computer.</summary>
+    [JsonIgnore] public string Node { get; init; } = "";
+}
 
 /// <summary>
 /// What one Task board gets. <paramref name="State"/>: ok, setup (no repository chosen), loading, noGh (gh is not on this
@@ -21,10 +26,18 @@ public sealed record GitHubTaskList(string Id, int Number, string Title, int Don
 public sealed record GitHubTaskBoard(string State, IReadOnlyList<GitHubTaskList> Lists, int Unreadable = 0, long? Updated = null, bool Updating = false);
 
 /// <summary>
+/// What came of a tick. <paramref name="Result"/>: ok, off (this widget may not tick), changed (the task is no longer in
+/// the issue, or the issue is closed or lost its label), twice (its line is there more than once), noGh, signedOut,
+/// refused or failed. Only ok changes the issue. <paramref name="Board"/>: what the widget shows now.
+/// </summary>
+public sealed record GitHubTick(string Result, GitHubTaskBoard Board);
+
+/// <summary>
 /// The task lists of the open issues with a label, for the Task board widgets whose source is GitHub: read with
 /// <c>gh</c>, as the GitHub widget does, so no token is read or kept. It asks only while such a widget with a repository
 /// is on an enabled page, every <see cref="PollEvery"/> (the GitHub widget's own pace), with one query for all the
-/// repositories (a second one past <see cref="MaxSources"/>). It only reads. Everything stays in memory and nothing of it is logged; a phone request only reads the
+/// repositories (a second one past <see cref="MaxSources"/>). It writes only when a task is
+/// ticked on the phone in a widget whose own switch, off by default, allows it. Everything stays in memory and nothing of it is logged; a phone request only reads the
 /// last answer.
 /// </summary>
 public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists> log) : BackgroundService
@@ -53,6 +66,7 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
 
     /// <summary>Test seams: the gh process, the count of panel refreshes and the clock.</summary>
     internal Func<string[], CancellationToken, Task<GhRun>> Gh { get; init; } = GitHubCli.RunAsync;
+    internal Func<string[], string, CancellationToken, Task<GhRun>> GhInput { get; init; } = GitHubCli.RunAsync;
     internal Func<long> Refreshes { get; init; } = () => Wake.Count;
     internal TimeProvider Time { get; init; } = TimeProvider.System;
 
@@ -94,6 +108,81 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
         return new(p.State, known.SelectMany(s => p.Lists[s] ?? []).ToList(), unreadable, p.Updated);
     }
 
+    // ---------------------------------------------------------------- ticking a task
+
+    private const string ReadIssue = "query($id:ID!){node(id:$id){...on Issue{id number title body state viewerCanUpdate labels(first:100){nodes{name}}}}}";
+    private const string WriteIssue = "mutation($id:ID!,$body:String!){updateIssue(input:{id:$id,body:$body}){issue{id number title body}}}";
+
+    private readonly SemaphoreSlim _gate = new(1, 1); // one gh question at a time, so an answer is never older than the one before it
+
+    /// <summary>
+    /// Ticks or unticks a task of the board this phone names, if that widget's own switch is on. The phone names the issue
+    /// and the task by the ids it was given. The issue is read again first; only the character in that task's box changes,
+    /// and nothing is written unless its line is in the text exactly once.
+    /// </summary>
+    public async Task<GitHubTick> SetDone(string? deviceId, string? widget, string? list, string? task, bool done)
+    {
+        var result = "off";
+        IReadOnlyList<IssueSource>? Allowed() => PanelWidgets.Find(config.Get(), deviceId, widget, TrelloMonitor.WidgetType) is { } w && w.Bool("tick") == true
+            && SourcesOf(w) is { Count: > 0 } s ? s : null;
+        if (Allowed() is not null)
+        {
+            // not the request's token: a phone that hangs up must not stop gh in the middle of a write
+            await _gate.WaitAsync();
+            // asked again: the switch may have been turned off while a reading held the gate
+            try { if (Allowed() is { } sources) result = await SetDone(sources, list, task, done); }
+            catch (Win32Exception) { result = "noGh"; }
+            catch (Exception) { result = "failed"; }
+            finally { _gate.Release(); }
+            log.LogInformation("github task ticked from the phone: {Result}", result); // never the repository, the issue or the task
+        }
+        return new(result, Board(deviceId, widget));
+    }
+
+    private async Task<string> SetDone(IReadOnlyList<IssueSource> sources, string? list, string? task, bool done)
+    {
+        // only what this board shows can be ticked
+        var lists = _published.Lists;
+        var (source, shown) = sources.SelectMany(s => (lists.GetValueOrDefault(s) ?? []).Select(l => (s, l))).FirstOrDefault(x => x.l.Id == list);
+        if (shown is null || shown.Node.Length == 0 || shown.Tasks.All(t => t.Id != task)) return "changed";
+
+        var (problem, data) = await Ask(ReadIssue, new { id = shown.Node });
+        if (problem != null) return problem;
+        if (Object(data, "node") is not { } issue || Text(issue, "body") is not { } body) return "refused";
+        var labelled = Object(issue, "labels") is { } labels && labels.TryGetProperty("nodes", out var names) && names.ValueKind == JsonValueKind.Array
+            && names.EnumerateArray().Any(n => string.Equals(Text(n, "name"), source.Label, StringComparison.OrdinalIgnoreCase));
+        if (Text(issue, "state") != "OPEN" || !labelled) { Publish(shown.Node, null, source); return "changed"; }
+
+        Publish(shown.Node, issue);
+        if (TaskLines.Parse(body).FirstOrDefault(t => TaskId(shown.Node, t) == task) is not { } found) return "changed";
+        if (TaskLines.Count(body, found) != 1) return "twice";
+        if (found.Done == done) return "ok"; // ticked on GitHub in the meantime
+        if (!(issue.TryGetProperty("viewerCanUpdate", out var can) && can.ValueKind == JsonValueKind.True)) return "refused";
+
+        (problem, data) = await Ask(WriteIssue, new { id = shown.Node, body = TaskLines.SetDone(body, found, done) });
+        if (problem != null) return problem;
+        if (Object(data, "updateIssue") is not { } update || Object(update, "issue") is not { } written) return "refused";
+        Publish(shown.Node, written);
+        return "ok";
+    }
+
+    /// <summary>Asks GitHub with the query and its values on gh's standard input: an issue's text can be longer than a command line.</summary>
+    private async Task<(string? Problem, JsonElement Data)> Ask(string query, object variables)
+    {
+        var run = await GhInput(["api", "graphql", "--hostname", GitHubHosts.DefaultHost, "--input", "-"], JsonSerializer.Serialize(new { query, variables }), CancellationToken.None);
+        if (run.ExitCode == 0 && Data(run.Output) is { } data) return (null, data);
+        return (IsSignedOut(run) ? "signedOut" : IsForbidden(run) || Refusals.Any(r => run.Output.Contains(r, StringComparison.Ordinal)) ? "refused" : "failed", default);
+    }
+
+    private static readonly string[] Refusals = ["\"NOT_FOUND\"", "\"FORBIDDEN\"", "\"INSUFFICIENT_SCOPES\""];
+
+    /// <summary>Puts an issue just read in the place of its last reading; without one, takes it off <paramref name="only"/>'s lists.</summary>
+    private void Publish(string node, JsonElement? issue, IssueSource? only = null) => _published = _published with
+    {
+        Lists = _published.Lists.ToDictionary(s => s.Key, s => s.Value is null || (only != null && s.Key != only) ? s.Value
+            : (IReadOnlyList<GitHubTaskList>)[.. s.Value.Where(l => l.Node != node || issue != null).Select(l => l.Node == node ? ToList(s.Key.Repo, issue!.Value) : l)]),
+    };
+
     // ---------------------------------------------------------------- polling
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -121,6 +210,8 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
         _wake = wake;
         _asked = [.. sources];
         var next = new Published("ok", new Dictionary<IssueSource, IReadOnlyList<GitHubTaskList>?>(), null);
+        // not while a tick is being written: a list read before it and published after it would show the task as it was
+        try { await _gate.WaitAsync(ct); } catch (OperationCanceledException) { return; }
         try
         {
             foreach (var part in sources.Chunk(MaxSources))
@@ -133,9 +224,13 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Win32Exception) { next = Nothing with { State = "noGh" }; } // no such program
         catch (Exception) { next = Nothing with { State = "failed" }; }
+        finally
+        {
+            // no answer this time: the last lists stay, and the widget says so. Any other trouble takes them off the phone
+            _published = next.State == "failed" ? _published with { State = "failed" } : next;
+            _gate.Release();
+        }
         _nextPoll = Time.GetUtcNow() + PollEvery;
-        // no answer this time: the last lists stay, and the widget says so. Any other trouble takes them off the phone
-        _published = next.State == "failed" ? _published with { State = "failed" } : next;
         Interlocked.Exchange(ref _answered, wake);
         if (next.State != "ok") log.LogDebug("github task lists: {State}", next.State); // never a repository, a title or a task
     }
@@ -149,7 +244,7 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
         query.Append("){");
         for (var i = 0; i < sources.Count; i++)
             query.Append($"r{i}:repository(owner:$o{i},name:$n{i}){{issues(first:{MaxIssues},states:OPEN,labels:[$l{i}],")
-                .Append("orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title body}}}");
+                .Append("orderBy:{field:CREATED_AT,direction:DESC}){nodes{id number title body}}}");
         var args = new List<string> { "api", "graphql", "--hostname", GitHubHosts.DefaultHost, "-f", "query=" + query.Append('}') };
         for (var i = 0; i < sources.Count; i++)
         {
@@ -162,11 +257,9 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
 
     private static Published Read(GhRun run, IReadOnlyList<IssueSource> sources, long now)
     {
-        // gh exits 4 when it has no sign-in, and with 1 also when only one of the repositories could not be read: the
-        // others are in its output then
-        if (run.ExitCode == 4 || run.Error.Contains("(HTTP 401)", StringComparison.Ordinal)) return Nothing with { State = "signedOut" };
-        if (Data(run.Output) is not { } data)
-            return Nothing with { State = run.Error.Contains("(HTTP 403)", StringComparison.Ordinal) && !IsRateLimit(run) ? "refused" : "failed" };
+        // gh exits with 1 also when only one of the repositories could not be read: the others are in its output then
+        if (IsSignedOut(run)) return Nothing with { State = "signedOut" };
+        if (Data(run.Output) is not { } data) return Nothing with { State = IsForbidden(run) ? "refused" : "failed" };
         var lists = new Dictionary<IssueSource, IReadOnlyList<GitHubTaskList>?>();
         for (var i = 0; i < sources.Count; i++)
             lists[sources[i]] = data.TryGetProperty("r" + i, out var repo) && repo.ValueKind == JsonValueKind.Object
@@ -179,7 +272,11 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
         return new("ok", lists, now);
     }
 
-    private static bool IsRateLimit(GhRun run) => run.Error.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
+    /// <summary>gh exits with 4 when it has no sign-in; a sign-in GitHub no longer accepts is an HTTP 401.</summary>
+    private static bool IsSignedOut(GhRun run) => run.ExitCode == 4 || run.Error.Contains("(HTTP 401)", StringComparison.Ordinal);
+
+    private static bool IsForbidden(GhRun run) => run.Error.Contains("(HTTP 403)", StringComparison.Ordinal)
+        && !run.Error.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
 
     private static JsonElement? Data(string output)
     {
@@ -195,10 +292,19 @@ public sealed class GitHubTaskLists(ConfigStore config, ILogger<GitHubTaskLists>
     private static GitHubTaskList ToList(string repo, JsonElement issue)
     {
         var number = issue.TryGetProperty("number", out var n) && n.TryGetInt32(out var value) ? value : 0;
+        var node = Text(issue, "id") ?? "";
         var tasks = TaskLines.Parse(Text(issue, "body"));
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{repo}#{number}")))[..16];
-        return new(id, number, TrelloMonitor.Clean(Text(issue, "title")) ?? "…", tasks.Count(t => t.Done), tasks.Count, tasks.Take(MaxTasks).ToList());
+        return new(id, number, TrelloMonitor.Clean(Text(issue, "title")) ?? "…", tasks.Count(t => t.Done), tasks.Count,
+            tasks.Take(MaxTasks).Select(t => new TaskLine(TaskId(node, t), t.Text, t.Done)).ToList()) { Node = node };
     }
+
+    /// <summary>The same for a task's line whether it is ticked or not, and another one once its text changes.</summary>
+    private static string TaskId(string node, FoundTask task) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(node + "\n" + task.Line)))[..16];
+
+    private static JsonElement? Object(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : null;
 
     private static string? Text(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

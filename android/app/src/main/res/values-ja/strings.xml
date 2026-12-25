@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">順番をリセット</string>
     <string name="bridge_players_up">%1$s を上へ移動</string>
     <string name="bridge_players_down">%1$s を下へ移動</string>
+    <string name="conn_local_weather">スマートフォンの現在地の天気を表示</string>
+    <string name="conn_local_weather_hint">パネルを開いている間、Open-Meteo におおよその位置を送信します。位置が不明な場合は保存した都市を使用します。</string>
+    <string name="weather_here">現在地</string>
 </resources>

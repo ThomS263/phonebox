@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">क्रम रीसेट करें</string>
     <string name="bridge_players_up">%1$s को ऊपर ले जाएँ</string>
     <string name="bridge_players_down">%1$s को नीचे ले जाएँ</string>
+    <string name="conn_local_weather">फ़ोन की जगह के अनुसार मौसम</string>
+    <string name="conn_local_weather_hint">पैनल खुला होने पर अनुमानित स्थान Open-Meteo को भेजा जाता है। स्थान न मिलने पर सहेजे गए शहर का मौसम दिखता है।</string>
+    <string name="weather_here">वर्तमान स्थान</string>
 </resources>

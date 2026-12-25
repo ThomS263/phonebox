@@ -1,14 +1,15 @@
-// #1035: while the agent can't be reached, the panel's poll backs off instead of asking every second, and it is back to
+// #1035: while the agent can't be reached, the panel's poll backs off instead of asking every second (after the first few
+// attempts, #2441: a restarted agent is back in seconds), and it is back to
 // every second once the agent answers again.
 const { test, expect } = require('@playwright/test');
 
-test('the poll waits 2, 4, 8 and then 10 s between failed attempts', async ({ page }) => {
+test('the poll waits a second eight times, then 2, 4, 8 and then 10 s between failed attempts', async ({ page }) => {
   await page.goto('/panel/');
   const waits = await page.evaluate(async () => {
     const { pollWait } = await import('/panel/main.js');
-    return [0, 1, 2, 3, 4, 5, 20].map(pollWait);
+    return [0, 1, 8, 9, 10, 11, 12, 13, 28].map(pollWait);
   });
-  expect(waits).toEqual([1000, 2000, 4000, 8000, 10000, 10000, 10000]);
+  expect(waits).toEqual([1000, 1000, 1000, 2000, 4000, 8000, 10000, 10000, 10000]);
 });
 
 test('an unreachable agent is asked less often, and a reachable one every second again', async ({ page }) => {
@@ -29,6 +30,7 @@ test('an unreachable agent is asked less often, and a reachable one every second
   });
   await page.clock.runFor(1_000);
   await expect(page.locator('#offline')).toBeVisible();
+  await page.clock.runFor(9_000); // the quick attempts
   // asking every second, 30 attempts would fit in the next 30 s; backing off (2, 4, 8, 10, 10 s), at most 5
   const from = await page.evaluate(() => window.__polls.length);
   await page.clock.runFor(30_000);
@@ -65,5 +67,24 @@ test('a stream that answered starts the next outage with a fresh back-off', asyn
   await page.clock.runFor(20_000);
   const after = await page.evaluate((n) => window.__polls.slice(n), from);
   expect(after.length).toBeGreaterThanOrEqual(2);
-  expect(after[1] - after[0]).toBeLessThanOrEqual(2500); // 2 s, a fresh streak; not another 10 s
+  expect(after[1] - after[0]).toBeLessThanOrEqual(1500); // 1 s, a fresh streak; not another 10 s
+});
+
+test('an agent that restarts is found again within a second or two (#2441)', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') });
+  await page.goto('/panel/');
+  await expect(page.locator('#offline')).toBeHidden();
+  await page.evaluate(() => {
+    const demo = window.fetch;
+    window.__down = true;
+    window.fetch = async (input, init) => {
+      if (window.__down && String(typeof input === 'string' ? input : input.url).includes('/api/state')) throw new TypeError('Failed to fetch');
+      return demo(input, init);
+    };
+  });
+  await page.clock.runFor(6_000);
+  await expect(page.locator('#offline')).toBeVisible();
+  await page.evaluate(() => { window.__down = false; });
+  await page.clock.runFor(1_500);
+  await expect(page.locator('#offline')).toBeHidden();
 });

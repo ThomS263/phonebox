@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Reihenfolge zurücksetzen</string>
     <string name="bridge_players_up">%1$s nach oben verschieben</string>
     <string name="bridge_players_down">%1$s nach unten verschieben</string>
+    <string name="conn_local_weather">Wetter am Standort des Telefons</string>
+    <string name="conn_local_weather_hint">Bei geöffnetem Panel wird der ungefähre Standort an Open-Meteo gesendet. Ohne Standort wird die gespeicherte Stadt verwendet.</string>
+    <string name="weather_here">Aktueller Standort</string>
 </resources>

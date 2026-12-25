@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Ripristina ordine</string>
     <string name="bridge_players_up">Sposta %1$s in alto</string>
     <string name="bridge_players_down">Sposta %1$s in basso</string>
+    <string name="conn_local_weather">Meteo in base alla posizione del telefono</string>
+    <string name="conn_local_weather_hint">Con il pannello aperto, la posizione approssimativa viene inviata a Open-Meteo. Se non disponibile, si usa la città salvata.</string>
+    <string name="weather_here">Posizione attuale</string>
 </resources>

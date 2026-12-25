@@ -175,3 +175,50 @@ test('a widget that is gone stores nothing when its last reading ends', async ({
   expect(await own(page)).toBeUndefined();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('own/w')))).toEqual([]);
 });
+
+const ticking = () => { const c = config(); c.pages[0].widgets[0].options.tick = true; return c; };
+const boxes = (page) => page.getByRole('checkbox');
+
+test('tasks cannot be tapped unless the widget allows it', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.tl-task')).toHaveCount(5);
+  await expect(boxes(page)).toHaveCount(0);
+});
+
+test('a tap ticks a task and another one unticks it', async ({ page }) => {
+  await open(page, { cfg: ticking() });
+  const task = page.getByRole('checkbox', { name: 'Test on a small screen' });
+  await expect(task).toHaveAttribute('aria-checked', 'false');
+  await task.click();
+  await expect(task).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.tl-bar .tl-count')).toHaveText('3/5');
+  await expect(task).toBeFocused();
+  await task.click();
+  await expect(task).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('.tl-bar .tl-count')).toHaveText('2/5');
+});
+
+test('a swipe over a task ticks nothing', async ({ page }) => {
+  await open(page, { cfg: ticking() });
+  let asked = 0;
+  await page.exposeFunction('asked', () => { asked += 1; });
+  await page.evaluate(() => { const f = window.fetch; window.fetch = (u, ...r) => { if (String(u?.url || u).includes('/tick')) window.asked(); return f(u, ...r); }; });
+  // the pointer of a finger: a touch that moves sideways is a swipe of the page, which gives no click
+  const cdp = await page.context().newCDPSession(page);
+  const b = await boxes(page).nth(3).boundingBox(), y = b.y + b.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 200, y }] });
+  for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x + 200 - i * 25, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  expect(asked).toBe(0);
+});
+
+test('a tick that is refused leaves the task as it was and says why', async ({ page }) => {
+  await open(page, { cfg: ticking() });
+  for (const [result, text] of [['twice', 'more than once'], ['changed', 'nothing was ticked'], ['refused', 'did not allow'], ['off', 'Turn on ticking'], ['signedOut', 'gh auth login']]) {
+    await page.evaluate((r) => localStorage.setItem('pb-demo-tick', JSON.stringify(r)), result);
+    await boxes(page).nth(2).click();
+    await expect(page.locator('#toast')).toContainText(text);
+    await expect(boxes(page).nth(2)).toHaveAttribute('aria-checked', 'false');
+  }
+});

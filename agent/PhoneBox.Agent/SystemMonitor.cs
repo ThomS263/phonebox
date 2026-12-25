@@ -265,22 +265,47 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
         return false;
     }
 
-    // Every vendor's GPU through the OS: Windows' graphics kernel and GPU counters, Linux sysfs (amdgpu, i915/xe).
-    private async Task OsGpuLoop(CancellationToken ct)
+    /// <summary>
+    /// Whether the GPU readings are wanted: a panel reads the state now and an enabled page shows GPU data
+    /// (<see cref="NvidiaDemand.WidgetShown"/>), or a Custom HTML widget, which gets the whole state. Nothing else reads them:
+    /// the rules read only the CPU and the battery, and the charts keep their history on the phone.
+    /// </summary>
+    internal static bool OsGpuWanted(bool panelReading, AgentConfig? cfg) =>
+        panelReading && (cfg is null || NvidiaDemand.WidgetShown(cfg) || cfg.Widgets(enabledPagesOnly: true).Any(w => w.Type == "html"));
+
+    /// <summary>Replaces the OS reading in tests.</summary>
+    internal Func<IReadOnlyList<GpuInfo>?>? OsGpuSample { get; init; }
+
+    // Every vendor's GPU through the OS: Windows' graphics kernel and GPU counters, Linux sysfs (amdgpu, i915/xe). Only
+    // while it is wanted (OsGpuWanted), like nvidia-smi: the counters and the adapter queries every 2 s cost the computer
+    // CPU for the agent's whole life, and the adapter query may keep a laptop's discrete GPU awake. Looked at again within
+    // a second of a panel that shows it; the last reading stays meanwhile (its names), and nothing reads it.
+    internal async Task OsGpuLoop(CancellationToken ct)
     {
 #if WINDOWS
-        using var win = new WindowsGpu();
+        WindowsGpu? win = null; // made the first time it is wanted: its counters run from then on
+        try
+        {
 #endif
         var failures = 0;
         while (!ct.IsCancellationRequested)
         {
+            if (!OsGpuWanted(PanelReading, config?.Get()))
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(1), ct); } catch (OperationCanceledException) { return; }
+                continue;
+            }
             try
             {
+                if (OsGpuSample is { } sample) _osGpus = sample();
+                else
+                {
 #if WINDOWS
-                _osGpus = win.Sample();
+                    _osGpus = (win ??= new WindowsGpu()).Sample();
 #else
-                _osGpus = Gpus.ReadSysfs();
+                    _osGpus = Gpus.ReadSysfs();
 #endif
+                }
                 failures = 0;
             }
             catch (Exception ex)
@@ -289,8 +314,13 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
                 _osGpus = null;
             }
             // nothing to read (no GPU driver, a VM): look again now and then
-            await Task.Delay(_osGpus is { Count: > 0 } ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(60), ct);
+            try { await Task.Delay(_osGpus is { Count: > 0 } ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(60), ct); }
+            catch (OperationCanceledException) { return; }
         }
+#if WINDOWS
+        }
+        finally { win?.Dispose(); }
+#endif
     }
 
     /// <summary>macOS has no nvidia-smi; the GPU's load and memory come from the IOAccelerator registry entries.</summary>

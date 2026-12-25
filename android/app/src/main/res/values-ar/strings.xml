@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">إعادة الترتيب الافتراضي</string>
     <string name="bridge_players_up">نقل %1$s لأعلى</string>
     <string name="bridge_players_down">نقل %1$s لأسفل</string>
+    <string name="conn_local_weather">طقس موقع الهاتف</string>
+    <string name="conn_local_weather_hint">عند فتح اللوحة يُرسل الموقع التقريبي إلى Open-Meteo. تُستخدم المدينة المحفوظة عند تعذر تحديد الموقع.</string>
+    <string name="weather_here">الموقع الحالي</string>
 </resources>

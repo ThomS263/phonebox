@@ -67,4 +67,7 @@
     <string name="bridge_players_reset">Đặt lại thứ tự</string>
     <string name="bridge_players_up">Di chuyển %1$s lên</string>
     <string name="bridge_players_down">Di chuyển %1$s xuống</string>
+    <string name="conn_local_weather">Thời tiết theo vị trí điện thoại</string>
+    <string name="conn_local_weather_hint">Khi bảng mở, vị trí gần đúng được gửi đến Open-Meteo. Nếu không có vị trí, ứng dụng dùng thành phố đã lưu.</string>
+    <string name="weather_here">Vị trí hiện tại</string>
 </resources>

@@ -1,5 +1,6 @@
-import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneMediaPlayers, phoneMediaPlayerIcon, selectPhoneMediaPlayer, openPhoneMediaPlayer, setPhoneMediaPlayerOrder, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, metricOf, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, scrollBehavior, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, idle, keyButton, setKeyFace, labelled, levelOf, linkGitHubPullRequest, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, hiddenAccountsFor, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, releaseArt, configMark, configReadSince, loadConfig, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, cpuModel, cpuSensors, degText, gpuFan, gpuPower, store, t, tick, toast, toolTitle, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, mainCount, gotoPageRef, tapPlayPause, endPlayHold, seekMedia, notePic, wallNow, clockNow, noteColour, noteTellers, notesChanged, markNotesRead, nightOn, dimmed, setText, boxOf } from '../main.js';
+import { $, dayReady, dayTime, dayToday, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneMediaPlayers, phoneMediaPlayerIcon, selectPhoneMediaPlayer, openPhoneMediaPlayer, setPhoneMediaPlayerOrder, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, metricOf, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, scrollBehavior, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, idle, keyButton, setKeyFace, labelled, levelOf, linkGitHubPullRequest, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, hiddenAccountsFor, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, releaseArt, configMark, configReadSince, loadConfig, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, cpuModel, cpuSensors, degText, gpuFan, gpuPower, store, t, tick, toast, toolTitle, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, mainCount, gotoPageRef, tapPlayPause, endPlayHold, seekMedia, notePic, wallNow, clockNow, noteColour, noteTellers, notesChanged, markNotesRead, nightOn, dimmed, setText, boxOf } from '../main.js';
 import { W } from '../registry.js';
+import { weatherCity } from '../main.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton, isSilencingSpeakers } from './controls.js';
 import { lyricAt, lyricKeyOf, createLyricFetcher } from './lyrics.js';
@@ -238,7 +239,7 @@ W.forecast = {
       update() {
         const w = D.weather;
         if (!w?.hourly || !w?.daily) { row.replaceChildren(h('div', 'empty', D.weather === null ? t('w.loading') : t('w.weatherUnavailable'))); return; }
-        box.querySelector('.w-sub').textContent = cfg.weather?.city || '';
+        box.querySelector('.w-sub').textContent = weatherCity();
         const vertical = box.clientHeight > box.clientWidth * 0.9;
         const room = vertical ? box.clientHeight - 30 : box.clientWidth - 16;
         const n = Math.max(3, Math.min(daily ? 7 : 12, Math.floor(room / (vertical ? 30 : 50))));
@@ -2863,7 +2864,7 @@ const FOCUS_KEY = 'focus-history';
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** The last seven days, oldest first, today last (at noon, so a daylight-saving change can't skip or repeat a day). */
 function lastWeek() {
-  const noon = new Date(); noon.setHours(12, 0, 0, 0);
+  const noon = dayTime(); noon.setHours(12, 0, 0, 0);
   return Array.from({ length: 7 }, (_, i) => { const d = new Date(noon); d.setDate(noon.getDate() - 6 + i); return d; });
 }
 /** A Focus history widget the panel shows: on a page that is on, on its own or as a card of a Smart Stack that is on. */
@@ -2871,18 +2872,18 @@ function focusHistoryShown() {
   return (cfg.pages || []).some((p) => p.enabled !== false && (p.widgets || []).some((w) => w.type === 'focushistory'
     || (w.type === 'stack' && parseWidgets(w.options?.widgets).some((c) => c.type === 'focushistory'))));
 }
-/** The stored minutes of the last seven days only; days before them are dropped from storage too. */
+/** The stored minutes of the last seven days only; days before them are dropped from storage too, once today is known. */
 function focusWeek() {
-  const keep = new Set(lastWeek().map(dayKey)), old = store.get(FOCUS_KEY, null), hist = {};
+  const keep = new Set(lastWeek().map(dayKey)), all = !dayReady(), old = store.get(FOCUS_KEY, null), hist = {};
   if (!old || typeof old !== 'object') return hist;
-  for (const [k, v] of Object.entries(old)) if (keep.has(k)) hist[k] = +v || 0;
+  for (const [k, v] of Object.entries(old)) if (all || keep.has(k)) hist[k] = +v || 0;
   if (Object.keys(hist).length !== Object.keys(old).length) store.set(FOCUS_KEY, hist);
   return hist;
 }
-/** Adds a finished focus step to the day it ended, by the phone's clock. */
+/** Adds a finished focus step to the day it ended, by the computer's clock. */
 function addFocusMinutes(endedAt, minutes) {
-  const hist = focusWeek(), k = dayKey(new Date(endedAt));
-  if (!new Set(lastWeek().map(dayKey)).has(k)) return;
+  const hist = focusWeek(), k = dayKey(dayTime(endedAt));
+  if (dayReady() && !new Set(lastWeek().map(dayKey)).has(k)) return;
   hist[k] = (hist[k] || 0) + minutes;
   store.set(FOCUS_KEY, hist);
 }
@@ -2929,7 +2930,7 @@ W.pomodoro = {
     // a timer that waits for a tap is not shared with one that doesn't; without the option the key stays as before
     const sig = plan.map((s) => `${s.kind[0]}${s.ms / 60_000}`).join(' ') + `/${rounds}` + (tap ? '/tap' : '');
     const focusTotal = plan.filter((s) => s.kind === 'focus').length;
-    const today = new Date().toDateString();
+    const today = dayToday();
     let st = store.get(key, null);
     if (!st || typeof st !== 'object') st = { phase: 'focus', endsAt: null, left: plan[0].ms, count: 0, day: today };
     if (st.sig === undefined) {
@@ -2943,7 +2944,7 @@ W.pomodoro = {
       Object.assign(st, { step: 0, round: 0, endsAt: null, left: plan[0].ms, sig, saved: 0 });
     }
     if (!(st.step >= 0 && st.step < plan.length)) st.step = 0;
-    if (st.day !== today) { st.count = 0; st.day = today; }
+    if (today && st.day !== today) { if (st.day) st.count = 0; st.day = today; }
     // one timer per sequence: the first widget brings its state; after a reload the state saved last wins
     let shared = POMO.get(sig);
     if (!shared) POMO.set(sig, shared = { st, owners: 0 });
@@ -2990,8 +2991,8 @@ W.pomodoro = {
     };
     const render = () => {
       // "today" starts over at midnight also while the panel stays open
-      const day = new Date().toDateString();
-      if (st.day !== day) { st.count = 0; st.day = day; save(); }
+      const day = dayToday();
+      if (day && st.day !== day) { if (st.day) st.count = 0; st.day = day; save(); }
       if (st.endsAt && remaining() <= 0) {
         const was = plan[st.step].kind;
         const finished = advance(false);

@@ -801,6 +801,30 @@ test('the weather is fetched only while a widget needs it', async ({ page }) => 
   await expect.poll(() => asked.length).toBeGreaterThan(0);
 });
 
+test('phone weather follows travel without replacing the saved city or persisting fixes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.place = { city: 'Current location', lat: 51.5, lon: -0.1 };
+    window.Android = { weatherLocation: () => JSON.stringify(window.place) };
+  });
+  const queries = [];
+  await page.route('https://api.open-meteo.com/**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push([params.get('latitude'), params.get('longitude')]);
+    return route.fulfill({ json: { current: { temperature_2m: 20, weather_code: 0 }, latitude: 51.5 } });
+  });
+  await layout(page, [widget('weather')], { weather: { city: 'Home', lat: 40, lon: 10, unit: 'celsius' } });
+  await expect.poll(() => queries.at(-1)).toEqual(['51.5', '-0.1']);
+  await page.evaluate(() => {
+    window.place = { city: 'Current location', lat: 48.9, lon: 2.4 };
+    return window.onWeatherLocation();
+  });
+  expect(queries.at(-1)).toEqual(['48.9', '2.4']);
+  expect(await page.evaluate(() => localStorage.getItem('wx'))).toBeNull();
+  await page.evaluate(() => { window.place = null; return window.onWeatherLocation(); });
+  expect(queries.at(-1)).toEqual(['40', '10']);
+  await expect(page.locator('.w-weather')).toContainText('Home');
+});
+
 // the direct fetch and the agent's proxy fallback both failing is a different path from a JSON error body:
 // the demo answers /api/proxy inside its own fetch wrapper, so that failure is patched in the page
 test('a failed weather fetch and fallback leaves the widget unavailable, not loading (#159)', async ({ page }) => {

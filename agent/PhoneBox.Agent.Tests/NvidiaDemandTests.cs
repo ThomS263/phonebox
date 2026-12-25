@@ -33,6 +33,41 @@ public sealed class NvidiaDemandTests
     public void GpuWidgetsAskForTheGpu(string widgets, bool wanted) =>
         Assert.Equal(wanted, NvidiaDemand.WidgetShown(Config(widgets)));
 
+    [Theory]
+    [InlineData(true, """[{"type":"gpu"}]""", true)]
+    [InlineData(true, """[{"type":"html"}]""", true)]   // gets the whole state
+    [InlineData(true, """[{"type":"clock"}]""", false)]
+    [InlineData(false, """[{"type":"gpu"}]""", false)]  // no panel reads the state
+    public void TheOsGpuReadingIsWantedOnlyWhileAPanelShowsGpuData(bool panelReading, string widgets, bool wanted) =>
+        Assert.Equal(wanted, SystemMonitor.OsGpuWanted(panelReading, Config(widgets)));
+
+    [Fact]
+    public async Task TheOsGpuIsNotSampledWhileNothingShowsIt_AndIsAsSoonAsAPanelDoes()
+    {
+        var dir = Directory.CreateTempSubdirectory("pb-osgpu-").FullName;
+        try
+        {
+            var store = new ConfigStore(Path.Combine(dir, "config.json"));
+            Assert.Null(store.Save("""{"pages":[{"id":"p","enabled":true,"widgets":[{"type":"clock"}]}]}"""));
+            var samples = 0;
+            var monitor = new SystemMonitor(NullLogger<SystemMonitor>.Instance, store)
+            {
+                OsGpuSample = () => { Interlocked.Increment(ref samples); return [new GpuInfo("GPU", 10, null, null, null, null, null, null, null)]; },
+            };
+            using var cts = new CancellationTokenSource();
+            var loop = monitor.OsGpuLoop(cts.Token);
+            monitor.Read();                                   // a panel, but no GPU widget
+            await Task.Delay(1500);
+            Assert.Equal(0, Volatile.Read(ref samples));
+            Assert.Null(store.Save("""{"pages":[{"id":"p","enabled":true,"widgets":[{"type":"gpu"}]}]}"""));
+            for (var i = 0; i < 60 && Volatile.Read(ref samples) == 0; i++) await Task.Delay(50);
+            Assert.True(Volatile.Read(ref samples) > 0);
+            cts.Cancel();
+            await loop.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
     [Fact]
     public void AGpuWidgetOnADisabledPageAsksForNothing() =>
         Assert.False(NvidiaDemand.WidgetShown(Config("""[{"type":"gpu"}]""", pageEnabled: false)));

@@ -4,8 +4,17 @@ using System.Text.RegularExpressions;
 
 namespace PhoneBox.Agent;
 
-/// <summary>One task of an issue's task list, as the phone gets it: its text without Markdown, and whether it is ticked.</summary>
-public sealed record TaskLine(string Text, bool Done);
+/// <summary>
+/// One task of an issue's task list, as the phone gets it: its text without Markdown, and whether it is ticked.
+/// <paramref name="Id"/> names its line when the phone ticks it; it says nothing of the line itself.
+/// </summary>
+public sealed record TaskLine(string Id, string Text, bool Done);
+
+/// <summary>
+/// A task found in an issue's text. <paramref name="Line"/>: its line as written, with an empty box whether it is ticked
+/// or not. <paramref name="Column"/> and <paramref name="Mark"/>: where the character in the box is, in that line and in the whole text.
+/// </summary>
+internal sealed record FoundTask(string Text, bool Done, string Line, int Column, int Mark);
 
 /// <summary>
 /// The task lines (<c>- [ ]</c>, <c>- [x]</c>, also with <c>*</c>, <c>+</c> or a number) of an issue's Markdown, without
@@ -16,15 +25,18 @@ internal static partial class TaskLines
     /// <summary>The longest line looked at: a task's text is cut to <see cref="TrelloMonitor.MaxName"/> characters anyway.</summary>
     private const int MaxLine = 2000;
 
-    public static List<TaskLine> Parse(string? body)
+    public static List<FoundTask> Parse(string? body)
     {
-        var tasks = new List<TaskLine>();
+        var tasks = new List<FoundTask>();
+        var next = 0;                 // where the next line starts in the text
         var items = new Stack<int>(); // the columns where the text of the list items we are in starts
         var fence = "";               // the marks that opened the code block we are in; empty outside one
         string? until = null;         // inside an HTML comment or <pre>: what ends it
         foreach (var raw in (body ?? "").Split('\n'))
         {
-            var (indent, whole) = Unindent(raw, 0); // what ends a block is looked for in the whole line
+            var start = next;
+            next += raw.Length + 1;
+            var (indent, whole, at) = Unindent(raw, 0); // what ends a block is looked for in the whole line
             var line = whole.Length > MaxLine ? whole[..MaxLine] : whole;
             if (line.Length == 0) continue;
             var column = items.TryPeek(out var top) ? top : 0;
@@ -55,26 +67,37 @@ internal static partial class TaskLines
                 }
                 if (ItemPattern().Match(line) is not { Success: true } item) break;
                 var after = indent + item.Length;
-                (indent, line) = Unindent(line[item.Length..], after);
+                (indent, line, var skipped) = Unindent(line[item.Length..], after);
+                at += item.Length + skipped; // where this text starts in the line
                 // nothing after the mark, or five columns and more (the item holds an indented code block): its text
                 // starts one column after the mark
                 var code = line.Length == 0 || indent - after > 4;
                 items.Push(code ? after + 1 : indent);
                 if (code) break;
                 if (TaskPattern().Match(line) is not { Success: true } task) continue;
-                if (PlainText(task.Groups[2].Value) is { } text) tasks.Add(new(text, task.Groups[1].Value != " "));
+                if (PlainText(task.Groups[2].Value) is { } text)
+                    tasks.Add(new(text, task.Groups[1].Value != " ", Untick(raw.TrimEnd('\r'), at + 1), at + 1, start + at + 1));
                 break;
             }
         }
         return tasks;
     }
 
+    private static string Untick(string line, int column) => line[..column] + ' ' + line[(column + 1)..];
+
+    /// <summary>How many lines of the text are the task's own, ticked or not, also ones that are no task (in a code block).</summary>
+    public static int Count(string body, FoundTask task) => body.Split('\n').Select(l => l.TrimEnd('\r')).Count(l =>
+        l.Length == task.Line.Length && l[task.Column] is ' ' or 'x' or 'X' && Untick(l, task.Column) == task.Line);
+
+    /// <summary>The text with this one box ticked or emptied; every other character stays as it is.</summary>
+    public static string SetDone(string body, FoundTask task, bool done) => body[..task.Mark] + (done ? 'x' : ' ') + body[(task.Mark + 1)..];
+
     /// <summary>Skips the white space before a text that starts at <paramref name="column"/> (a tab goes to the next multiple of 4).</summary>
-    private static (int Column, string Text) Unindent(string raw, int column)
+    private static (int Column, string Text, int Skipped) Unindent(string raw, int column)
     {
         var i = 0;
         for (; i < raw.Length && raw[i] is ' ' or '\t'; i++) column += raw[i] == '\t' ? 4 - column % 4 : 1;
-        return (column, raw[i..].TrimEnd());
+        return (column, raw[i..].TrimEnd(), i);
     }
 
     /// <summary>A task's text without Markdown marks, HTML tags and link addresses, on one line and cut; null when nothing is left.</summary>

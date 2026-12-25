@@ -1237,6 +1237,9 @@ app.MapGet("/api/task-lists", (string? widget, HttpRequest req, GitHubTaskLists 
     res.Headers.CacheControl = "no-store";
     return Results.Json(tasks.Board(req.Headers["X-PhoneBox-Device"].ToString(), widget));
 });
+// Ticks or unticks one of those tasks on GitHub (only with the asking widget's own option on), by the ids in the answer above
+app.MapPost("/api/task-lists/tick", async (string? widget, string? list, string? task, bool done, HttpRequest req, GitHubTaskLists tasks) =>
+    Results.Json(await tasks.SetDone(req.Headers["X-PhoneBox-Device"].ToString(), widget, list, task, done)));
 // Gitea: the cached pull requests only (a phone request never calls Gitea). The address and the token stay on the computer.
 app.MapGet("/api/gitea", (GiteaMonitor gitea, ConfigStore cfg, HttpResponse res) =>
 {

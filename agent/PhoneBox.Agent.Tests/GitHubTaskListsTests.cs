@@ -39,7 +39,7 @@ public sealed class GitHubTaskListsTests : IDisposable
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json");
         File.WriteAllText(path, json);
         var store = new ConfigStore(path);
-        return (store, new GitHubTaskLists(store, _log) { Time = _clock, Refreshes = () => _refreshes, Gh = (args, _) => { _calls.Add(args); return Task.FromResult(_answer()); } });
+        return (store, new GitHubTaskLists(store, _log) { Time = _clock, Refreshes = () => _refreshes, Gh = (args, _) => { _calls.Add(args); return Task.FromResult(_answer()); }, GhInput = (args, input, _) => Task.FromResult(GitHub(args, input)) });
     }
 
     private static object Issue(int number, string title, string body) => new { number, title, body };
@@ -128,7 +128,7 @@ public sealed class GitHubTaskListsTests : IDisposable
         Assert.Equal("ok", board.State);
         var list = Assert.Single(board.Lists);
         Assert.Equal((7, 1, 2), (list.Number, list.Done, list.Total));
-        Assert.Equal([new("One", true), new("Two", false)], list.Tasks);
+        Assert.Equal([("One", true), ("Two", false)], list.Tasks.Select(t => (t.Text, t.Done)));
         var sent = JsonSerializer.Serialize(board) + JsonSerializer.Serialize(store.Get().ToPublic());
         foreach (var secret in new[] { "acme", "hush", "Private words", "example.com" }) Assert.DoesNotContain(secret, sent);
         Assert.DoesNotContain(_log.Lines, l => l.Contains("acme") || l.Contains("Secret") || l.Contains("One"));
@@ -221,7 +221,136 @@ public sealed class GitHubTaskListsTests : IDisposable
     }
 
     [Fact]
-    public void The_phone_may_read_the_lists_over_Wi_Fi() => Assert.True(Lan.AllowedOverLan("/api/task-lists"));
+    public void The_phone_may_read_and_tick_the_lists_over_Wi_Fi()
+    {
+        Assert.True(Lan.AllowedOverLan("/api/task-lists"));
+        Assert.True(Lan.AllowedOverLan("/api/task-lists/tick"));
+    }
+
+    // ---------------------------------------------------------------- ticking a task
+
+    private string _body = "", _state = "OPEN", _label = "phonebox";
+    private bool _mayEdit = true;
+    private GhRun? _readFails, _writeFails;
+    private readonly List<string> _written = [];
+
+    /// <summary>GitHub with one issue: answers the reading before a tick and takes the new text.</summary>
+    private GhRun GitHub(string[] args, string input)
+    {
+        Assert.Equal(["api", "graphql", "--hostname", "github.com", "--input", "-"], args); // no text in the command line
+        var asked = JsonDocument.Parse(input).RootElement;
+        Assert.Equal("NODE", asked.GetProperty("variables").GetProperty("id").GetString());
+        if (!asked.GetProperty("query").GetString()!.StartsWith("mutation"))
+            return _readFails ?? new(0, JsonSerializer.Serialize(new { data = new { node = new { id = "NODE", number = 7, title = "T", body = _body, state = _state, viewerCanUpdate = _mayEdit, labels = new { nodes = new[] { new { name = _label } } } } } }), "");
+        if (_writeFails is { } failure) return failure;
+        _written.Add(_body = asked.GetProperty("variables").GetProperty("body").GetString()!);
+        return new(0, JsonSerializer.Serialize(new { data = new { updateIssue = new { issue = new { id = "NODE", number = 7, title = "T", body = _body } } } }), "");
+    }
+
+    /// <summary>A board that shows this text, and the ids of its list and of the task with this text.</summary>
+    private async Task<(GitHubTaskLists Lists, string List, string Task)> Shown(string body, string task, bool tick = true)
+    {
+        _body = body;
+        _answer = () => Answer((object)new[] { new { id = "NODE", number = 7, title = "T", body } });
+        var (_, lists) = Start(Json(true, new { id = "t", type = "trello", x = 0, y = 0, w = 4, h = 4, options = new { source = "github", repos = new[] { "o/r" }, tick } }));
+        await lists.Tick(default);
+        var list = Assert.Single(lists.Board(null, "p/t").Lists);
+        return (lists, list.Id, list.Tasks.First(t => t.Text == task).Id);
+    }
+
+    [Theory]
+    [InlineData("Text é\r\n\r\n- [ ] One\r\n- [ ] Two\r\n", "Two", true, "Text é\r\n\r\n- [ ] One\r\n- [x] Two\r\n")]
+    [InlineData("- [X] One\n- [x] Two", "One", false, "- [ ] One\n- [x] Two")]
+    [InlineData("1. a\n\t- [ ] **b** [ ] c  \n", "b [ ] c", true, "1. a\n\t- [x] **b** [ ] c  \n")]
+    [InlineData("- - [ ] a\n  - [ ] b", "a", true, "- - [x] a\n  - [ ] b")]
+    [InlineData("- [ ] a\n  - [ ] a", "a", true, "- [x] a\n  - [ ] a")] // not the same line: the second one is indented
+    public async Task A_tick_changes_only_that_box(string body, string task, bool done, string expected)
+    {
+        var (lists, list, id) = await Shown(body, task);
+        var tick = await lists.SetDone(null, "p/t", list, id, done);
+        Assert.Equal("ok", tick.Result);
+        Assert.Equal(expected, Assert.Single(_written));
+        // the phone gets the new state at once, under the same id, so it can be undone
+        Assert.Equal(done, Assert.Single(tick.Board.Lists).Tasks.First(t => t.Id == id).Done);
+        Assert.Equal("ok", (await lists.SetDone(null, "p/t", list, id, !done)).Result);
+        Assert.Equal(2, _written.Count);
+    }
+
+    [Fact]
+    public async Task The_text_as_it_is_now_is_changed_not_the_one_read_before()
+    {
+        var (lists, list, id) = await Shown("- [ ] One\n- [ ] Two", "Two");
+        _body = "New first line\n- [x] One\n- [ ] Two\n- [ ] Three";
+        var tick = await lists.SetDone(null, "p/t", list, id, true);
+        Assert.Equal("New first line\n- [x] One\n- [x] Two\n- [ ] Three", Assert.Single(_written));
+        Assert.Equal((2, 3), (tick.Board.Lists[0].Done, tick.Board.Lists[0].Total));
+    }
+
+    [Theory]
+    [InlineData("- [ ] One\n- [ ] Two, reworded", "changed")]
+    [InlineData("- [ ] One\n```\n- [ ] Two\n```", "changed")]
+    [InlineData("- [ ] Two\n- [x] Two", "twice")]
+    [InlineData("- [ ] Two\n```\n- [ ] Two\n```", "twice")]
+    [InlineData("- [ ] One\n- [x] Two", "ok")] // ticked on GitHub in the meantime
+    public async Task Nothing_is_written_unless_the_line_is_there_once_and_not_ticked_yet(string now, string result)
+    {
+        var (lists, list, id) = await Shown("- [ ] One\n- [ ] Two", "Two");
+        _body = now;
+        Assert.Equal(result, (await lists.SetDone(null, "p/t", list, id, true)).Result);
+        Assert.Empty(_written);
+    }
+
+    [Fact]
+    public async Task The_switch_is_off_by_default_and_each_widget_has_its_own()
+    {
+        var (lists, list, id) = await Shown("- [ ] One", "One", tick: false);
+        Assert.Equal("off", (await lists.SetDone(null, "p/t", list, id, true)).Result);
+        (lists, list, id) = await Shown("- [ ] One", "One");
+        Assert.Equal("off", (await lists.SetDone(null, "p/other", list, id, true)).Result);
+        Assert.Equal("changed", (await lists.SetDone(null, "p/t", "other", id, true)).Result);
+        Assert.Equal("changed", (await lists.SetDone(null, "p/t", list, "other", true)).Result);
+        Assert.Empty(_written);
+    }
+
+    [Fact]
+    public async Task An_issue_that_is_closed_or_lost_its_label_is_not_changed_and_leaves_the_board()
+    {
+        foreach (var (state, label) in new[] { ("CLOSED", "phonebox"), ("OPEN", "other") })
+        {
+            var (lists, list, id) = await Shown("- [ ] One", "One");
+            (_state, _label) = (state, label);
+            var tick = await lists.SetDone(null, "p/t", list, id, true);
+            Assert.Equal(("changed", 0), (tick.Result, tick.Board.Lists.Count));
+        }
+        Assert.Empty(_written);
+    }
+
+    [Fact]
+    public async Task A_refused_or_failed_tick_is_named_and_the_log_says_nothing_of_the_task()
+    {
+        var (lists, list, id) = await Shown("- [ ] Secret", "Secret");
+        async Task<string> Result() => (await lists.SetDone(null, "p/t", list, id, true)).Result;
+        _mayEdit = false;
+        Assert.Equal("refused", await Result());
+        _mayEdit = true;
+        _writeFails = new(1, """{"data":{"updateIssue":null},"errors":[{"type":"FORBIDDEN"}]}""", "gh: no");
+        Assert.Equal("refused", await Result());
+        _writeFails = new(1, "", "error connecting to api.github.com");
+        Assert.Equal("failed", await Result());
+        Assert.False(lists.Board(null, "p/t").Lists[0].Tasks[0].Done);
+        _readFails = new(4, "", "");
+        Assert.Equal("signedOut", await Result());
+        Assert.Empty(_written);
+        Assert.Contains(_log.Lines, l => l.Contains("refused"));
+        Assert.DoesNotContain(_log.Lines, l => l.Contains("Secret") || l.Contains("o/r") || l.Contains("NODE"));
+    }
+
+    [Fact]
+    public async Task GitHubs_id_of_the_issue_stays_on_the_computer()
+    {
+        var (lists, _, _) = await Shown("- [ ] One", "One");
+        Assert.DoesNotContain("NODE", JsonSerializer.Serialize(lists.Board(null, "p/t")));
+    }
 
     // ---------------------------------------------------------------- which lines are tasks
 

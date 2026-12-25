@@ -432,18 +432,31 @@ public sealed class BambuCameraTests : IDisposable
     [Fact]
     public async Task APrinterWithoutFfmpegIsToldSo()
     {
-        var (camera, runs, _) = Make(Store(), ffmpeg: null);
+        // The printer's own stream is tried too, and there is no printer: nothing is left to try. "No printer" is one that
+        // hangs up at once, so the stream ends for certain on every system. Not the real port 6000: a program of the
+        // machine's own may take the connection there and never answer. Nor a port bound without listening: macOS drops
+        // a connection to it without a word, and this test's clock stands still, so nothing would end that wait.
+        using var noPrinter = new TcpListener(IPAddress.Loopback, 0);
+        noPrinter.Start();
+        using var stop = new CancellationTokenSource();
+        var hangUp = Task.Run(async () =>
+        {
+            try { while (true) (await noPrinter.AcceptTcpClientAsync(stop.Token)).Dispose(); }
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException) { }
+        });
+        var (camera, runs, _) = Make(Store(), ffmpeg: null, jpegPort: ((IPEndPoint)noPrinter.LocalEndpoint).Port);
         using var _ = camera;
         camera.Frame(null, "p/w", "X2D");
-        // the printer's own stream is tried too, and there is no printer: nothing is left to try
-        // (a refused connection alone can take Windows two seconds, and longer on a busy machine)
-        var until = Environment.TickCount64 + 20_000;
+        // the limit only keeps a hang from running for ever
+        var until = Environment.TickCount64 + 60_000;
         while (camera.Frame(null, "p/w", "X2D").State == "starting" && Environment.TickCount64 < until)
         {
             camera.Tick();
             await Task.Delay(50);
         }
         var answer = camera.Frame(null, "p/w", "X2D");
+        stop.Cancel();
+        await hangUp;
         Assert.Equal((503, "no-ffmpeg"), (answer.Status, answer.State));
         Assert.Empty(runs);
     }

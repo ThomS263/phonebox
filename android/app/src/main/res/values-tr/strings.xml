@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Sırayı sıfırla</string>
     <string name="bridge_players_up">%1$s öğesini yukarı taşı</string>
     <string name="bridge_players_down">%1$s öğesini aşağı taşı</string>
+    <string name="conn_local_weather">Telefonun konumuna göre hava durumu</string>
+    <string name="conn_local_weather_hint">Panel açıkken yaklaşık konum Open-Meteo hizmetine gönderilir. Konum alınamazsa kayıtlı şehir kullanılır.</string>
+    <string name="weather_here">Geçerli konum</string>
 </resources>

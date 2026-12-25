@@ -161,6 +161,41 @@ internal interface IDeckNative : IDisposable
     void InvalidateListenTarget() { }
 }
 
+/// <summary>
+/// The loop of a Listen capture: hands on what the capture queued, and a packet without data every half second of silence
+/// so the phone knows the stream is alive. It ends when the capture stopped by itself (its output was unplugged or
+/// disabled) or the output it captures is no longer the one asked for (the default output changed): a stream that went
+/// on would send only silence, for ever. The phone then shows Listen stopped, and a tap starts it on the output of now.
+/// </summary>
+internal static class ListenPump
+{
+    public static async IAsyncEnumerable<DeckAudioPacket> Run(System.Threading.Channels.ChannelReader<DeckAudioPacket> queue,
+        DeckAudioPacket alive, Task stopped, Func<bool> outputMoved,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct, int checkMs = 1000)
+    {
+        var last = Environment.TickCount64;
+        var checkedAt = last;
+        while (!ct.IsCancellationRequested)
+        {
+            while (queue.TryRead(out var packet)) { last = Environment.TickCount64; yield return packet; }
+            if (stopped.IsCompleted)
+            {
+                // what it captured before it stopped is sent first, the last packet too: it may have come after the read above
+                while (queue.TryRead(out var packet)) yield return packet;
+                yield break;
+            }
+            var now = Environment.TickCount64;
+            if (now - checkedAt >= checkMs)
+            {
+                checkedAt = now;
+                if (outputMoved()) yield break;
+            }
+            if (now - last > 500) { last = now; yield return alive; }
+            await Task.Delay(30, ct);
+        }
+    }
+}
+
 internal static class ListenStartup
 {
     /// <summary>One step of starting a capture. With an output chosen, a failure means that output is not available

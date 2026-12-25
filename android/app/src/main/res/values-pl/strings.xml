@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Przywróć kolejność</string>
     <string name="bridge_players_up">Przesuń %1$s w górę</string>
     <string name="bridge_players_down">Przesuń %1$s w dół</string>
+    <string name="conn_local_weather">Pogoda według lokalizacji telefonu</string>
+    <string name="conn_local_weather_hint">Gdy panel jest otwarty, przybliżona lokalizacja trafia do Open-Meteo. Jeśli jest niedostępna, używane jest zapisane miasto.</string>
+    <string name="weather_here">Bieżąca lokalizacja</string>
 </resources>

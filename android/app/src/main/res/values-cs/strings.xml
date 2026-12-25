@@ -65,4 +65,7 @@
     <string name="bridge_players_reset">Obnovit pořadí</string>
     <string name="bridge_players_up">Posunout %1$s nahoru</string>
     <string name="bridge_players_down">Posunout %1$s dolů</string>
+    <string name="conn_local_weather">Počasí podle polohy telefonu</string>
+    <string name="conn_local_weather_hint">Při otevřeném panelu se přibližná poloha odesílá službě Open-Meteo. Bez polohy se použije uložené město.</string>
+    <string name="weather_here">Aktuální poloha</string>
 </resources>
