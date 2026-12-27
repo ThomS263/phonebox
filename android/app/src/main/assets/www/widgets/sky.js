@@ -173,9 +173,10 @@ W['rain-radar'] = {
     const time = h('input', 'rr-time'); time.type = 'range'; time.min = '0'; time.max = '0'; time.value = '0'; time.setAttribute('aria-label', tp('Radar time'));
     const attribution = h('span', 'rr-attribution', 'RainViewer · OpenStreetMap');
     controls.append(play, time, attribution); box.append(title, map, controls);
-    let frames = [], frame = 0, running = false, timer = 0, loadedAt = 0, alive = true;
+    let frames = [], frame = 0, running = false, timer = 0, loadedAt = 0, alive = true, locationKey = '';
     const paint = () => {
       const { lat, lon } = radarLocation();
+      locationKey = `${lat},${lon}`;
       // Three static raster tiles around the selected location, enough to show local rain without a map SDK.
       const z = 7, n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
       const latRad = lat * Math.PI / 180;
@@ -191,7 +192,7 @@ W['rain-radar'] = {
           cell.append(overlay);
         }
         return [cell];
-      })));
+      })).flat());
       title.lastChild.textContent = radarLocation().city;
     };
     const load = async () => {
@@ -215,6 +216,6 @@ W['rain-radar'] = {
     };
     time.oninput = () => { stop(); frame = Number(time.value); paint(); };
     paint(); load();
-    return { update() { if (alive && Date.now() - loadedAt > 5 * 60_000) load(); }, destroy() { alive = false; stop(); } };
+    return { update() { if (!alive) return; const place = radarLocation(); if (locationKey !== `${place.lat},${place.lon}`) paint(); if (Date.now() - loadedAt > 5 * 60_000) load(); }, destroy() { alive = false; stop(); } };
   },
 };
