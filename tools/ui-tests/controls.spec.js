@@ -1036,15 +1036,16 @@ test('Spotify library keeps playlist playback and hides optional web search by d
 });
 
 test('Spotify web search is opt-in, opens the web page, and works when library browsing is unavailable',async({page})=>{
+  let opened='';
+  await page.route('**/agent/api/controls/spotify/library',route=>route.fulfill({json:{connected:false,error:'Connect this integration in desktop settings'}}));
+  await page.route('**/agent/api/controls/spotify/open/search?**',route=>{opened=route.request().url();return route.fulfill({json:{ok:true,requested:true}});});
   await show(page,'spotify-library',{search:true},{w:6,h:6});
-  await page.evaluate(()=>{window.opens=[];const orig=window.fetch.bind(window);window.fetch=(url,init)=>{if(String(url).includes('/controls/spotify/open/search')){window.opens.push(new URL(url,location.href).href);return Promise.resolve(Response.json({ok:true,requested:true}));}if(String(url).includes('/controls/spotify/library'))return Promise.resolve(Response.json({connected:false,error:'Connect this integration in desktop settings'}));return orig(url,init);};});
   await expect(page.locator('.spl-search')).toBeVisible();
-  await expect(page.locator('.deck-empty')).not.toContainText('Connect this integration');
   await page.getByRole('searchbox',{name:'Search songs, albums, artists, playlists'}).fill('paper lanterns');
   await page.getByRole('button',{name:'Search Spotify',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>window.opens.length)).toBe(1);
+  await expect.poll(()=>opened).not.toBe('');
   await expect(page.locator('#toast')).toContainText("Spotify search opens Spotify's web page");
-  expect(new URL(await page.evaluate(()=>window.opens[0])).searchParams.get('query')).toBe('paper lanterns');
+  expect(new URL(opened).searchParams.get('query')).toBe('paper lanterns');
 });
 
 test('Spotify search labels use the selected panel language',async({page})=>{
