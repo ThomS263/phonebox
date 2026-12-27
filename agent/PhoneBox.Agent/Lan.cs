@@ -198,8 +198,7 @@ public static class Lan
         // Spotify library widget (#1283): user taps only; Program.cs also checks that the widget is enabled
         // and that item links were returned by its currently authorized library view.
         || path == "/api/controls/spotify/library"
-        || path == "/api/controls/spotify/open/search" || path == "/api/controls/spotify/open/playlist"
-        || path == "/api/controls/spotify/open/track" || path == "/api/controls/spotify/open/episode"
+        || path == "/api/controls/spotify/open/search"
         || path == "/api/controls/plex/state" || path.StartsWithSegments("/api/controls/plex/action")
         || path == "/api/controls/state" || path == "/api/controls/levels" || path == "/api/controls/listen" || path.StartsWithSegments("/api/controls/radio-logo") || path.StartsWithSegments("/api/controls/command") || path.StartsWithSegments("/api/controls/obs")
         || path.StartsWithSegments("/api/state") || path.StartsWithSegments("/api/config") || path.StartsWithSegments("/api/art")

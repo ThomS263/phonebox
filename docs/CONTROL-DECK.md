@@ -119,11 +119,10 @@ then the playlist, then the song) and a heart for liked songs. Turn them off wit
 
 ### Spotify library
 
-The Spotify library widget (off until you add it) shows your playlists and your liked songs. Search opens Spotify's
-search on the computer; opening a listed playlist, track or episode sends its Spotify link to the computer's default
-URL handler. This path does not use Spotify's Premium-only playback endpoints. PhoneBox reports that the handoff was
-requested; it cannot confirm that Spotify started playing. PhoneBox's normal media controls then control a local desktop
-player where that player exposes media keys or MPRIS controls. Spotify decides whether a Free account can play or skip a result.
+The Spotify library widget (off until you add it) shows your playlists and liked songs. Tapping a track or **Play playlist**
+keeps the existing Spotify playback behavior. Optionally turn on **Show Spotify web search** to add a search field that
+opens Spotify's web page on the computer. Search works with Spotify Free and does not require the Spotify API connection;
+playlist browsing still needs that connection. PhoneBox reports that it requested the web page, not that playback started.
 
 Playlist browsing still uses Spotify sign-in and the playlist scopes below. The **Spotify queue** widget uses Spotify's
 Web API playback state and controls, which Spotify restricts to Premium; use **Media remote** for the local desktop player
@@ -136,12 +135,11 @@ when using a Free account.
 - What reaches the phone: an id, a name, the artist (or the playlist's owner) and a cover from `i.scdn.co`, 50 items a
   page, at most 250 playlists and 500 tracks in a list. The agent reuses a page for a minute and keeps it in memory for
   up to 15 minutes for the play check below (less if the cache fills up or the account changes); nothing is written to
-  disk.
+  disk. Spotify web search opens `open.spotify.com` in the computer's default browser.
 - Playing: the phone sends back only ids. The agent plays a playlist or track only if it handed it out in the last
   15 minutes, for the account connected now.
 - Since February 2026 Spotify lists the tracks only of playlists you own or collaborate on. Other playlists (such as the
   ones made by Spotify) open with a note and can still be played as a whole.
-- No search yet.
 
 ### Plex (Caldera Amp)
 

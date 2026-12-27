@@ -1627,19 +1627,21 @@ const spotifyLibraryText = text => ({
 })[text] || text;
 W['spotify-library'] = { needs: ['tick'], create(box, {o}) {
   box.classList.add('control-deck'); box.append(h('div', 'w-title', o.title || en('Spotify library')));
-  const search = h('form', 'spl-search'), searchInput = h('input', 'spl-search-input'), searchButton = h('button', 'spl-search-button', t('w.spl.search'));
-  searchInput.type = 'search'; searchInput.maxLength = 160; searchInput.placeholder = t('w.spl.searchPlaceholder'); searchInput.setAttribute('aria-label', searchInput.placeholder);
-  searchButton.type = 'submit'; search.append(searchInput, searchButton);
-  const tabs = h('div', 'spl-tabs'), root = h('div', 'deck-list sq'); box.append(search, tabs, root);
+  const search = o.search ? h('form', 'spl-search') : null;
+  if (search) {
+    const searchInput = h('input', 'spl-search-input'), searchButton = h('button', 'spl-search-button', t('w.spl.search'));
+    searchInput.type = 'search'; searchInput.maxLength = 160; searchInput.placeholder = t('w.spl.searchPlaceholder'); searchInput.setAttribute('aria-label', searchInput.placeholder);
+    searchButton.type = 'submit'; search.append(searchInput, searchButton);
+    search.onsubmit = e => { e.preventDefault(); const query = searchInput.value.trim(); if (query) openSearch(query); };
+  }
+  const tabs = h('div', 'spl-tabs'), root = h('div', 'deck-list sq'); box.append(...(search ? [search, tabs, root] : [tabs, root]));
   let alive = true, view = 'playlists', playlist = null, items = [], page = 0, more = false, note = '', stamp = 0, wait = 0, shownAt = 0, seq = 0;
   const tab = (name, label) => { const b = button(label, () => { playlist = null; open(name); }); tabs.append(b); return [name, b]; };
   const tabButtons = [tab('playlists', t('w.spl.playlists')), tab('liked', t('w.spl.liked'))];
   const text = item => h('div', 'sq-txt', h('div', 'sq-name', item.name || ''), item.artist ? h('div', 'sq-artist', item.artist) : null);
-  // Spotify's own app performs playback. Opening a Spotify URI works for Free accounts too and avoids
-  // Premium-only Web API play/transfer/queue calls.
-  const openSpotify = (kind, args) => { haptic(); integrationCommand('spotify/open/' + kind, args)
+  const play = (action, args) => { haptic(); integrationCommand('spotify/action/' + action, args).catch(e => toast(spotifyLibraryText(e?.message) || tp('The computer did not answer'), 'err')); };
+  const openSearch = query => { haptic(); integrationCommand('spotify/open/search', {query})
     .then(() => toast(t('w.spl.sent'))).catch(e => toast(e?.message || tp('The computer did not answer'), 'err')); };
-  search.onsubmit = e => { e.preventDefault(); const query = searchInput.value.trim(); if (query) openSpotify('search', {query}); };
   const query = n => {
     const q = new URLSearchParams({ view: playlist ? 'playlist' : view, page: String(n) });
     if (playlist) q.set('id', playlist.id);
@@ -1658,7 +1660,7 @@ W['spotify-library'] = { needs: ['tick'], create(box, {o}) {
       }
       stamp = Date.now();
       if (!data.connected || data.reconnect) {
-        items = []; more = false; note = spotifyLibraryText(data.error) || tp('Connect this integration in desktop settings');
+        items = []; more = false; note = o.search && !data.reconnect ? '' : spotifyLibraryText(data.error) || tp('Connect this integration in desktop settings');
         wait = data.reconnect ? 60000 : 30000;
       } else { items = list; page = next; more = !!data.more; note = data.note ? spotifyLibraryText(data.note) : ''; wait = 600000;
         // the reread is due by the oldest page shown: a fresh list resets it, Load more (or its retry) doesn't
@@ -1674,16 +1676,14 @@ W['spotify-library'] = { needs: ['tick'], create(box, {o}) {
     if (playlist) {
       const back = h('button', 'sq-item spl-back', h('span', 'spl-arrow', '‹'), text(playlist));
       back.type = 'button'; back.setAttribute('aria-label', t('w.spl.back')); back.onclick = () => { playlist = null; open('playlists'); };
-      nodes.push(back, button(t('w.spl.open'), () => openSpotify('playlist', { uri: playlist.id })));
+      nodes.push(back, button(t('w.spl.playAll'), () => play('play-playlist', { id: playlist.id })));
     }
     if (note || !items.length) nodes.push(h('div', 'deck-empty', note || t('w.spl.empty')));
     for (const item of items) {
       const b = h('button', 'sq-item', spotifyCover(item.image, o), text(item));
       b.type = 'button'; b.setAttribute('aria-label', item.name + (item.artist ? ' · ' + item.artist : ''));
-      // Tap a playlist to browse it here; open tracks/playlists in the user's installed Spotify app.
-      const kind = item.id?.startsWith('spotify:episode:') ? 'episode' : 'track';
       b.onclick = view === 'playlists' && !playlist ? () => { haptic(); playlist = item; open('playlists'); }
-        : () => openSpotify(kind, { uri: item.id });
+        : () => play('play-track', playlist ? { id: item.id, playlist: playlist.id } : { id: item.id });
       nodes.push(b);
     }
     if (more) { const m = button(t('w.spl.more'), () => load(page + 1)); m.classList.add('spl-more'); nodes.push(m); }
