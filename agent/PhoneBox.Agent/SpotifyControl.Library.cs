@@ -11,6 +11,7 @@ public sealed partial class SpotifyControl
     internal const string NoLibraryWidget = "Add a Spotify library widget to an enabled page";
     internal const string LibraryReconnect = "Reconnect Spotify to allow playlists";
     internal const string NotOwnPlaylist = "Spotify lists the tracks only of playlists you own or collaborate on";
+    private const string LibraryGone = "That item is no longer available; refresh the list";
     internal const int LibraryPageSize = 50;
     // max 250 playlists, 500 tracks
     internal const int PlaylistPages = 5, TrackPages = 10;

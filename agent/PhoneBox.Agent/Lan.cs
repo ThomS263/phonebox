@@ -195,8 +195,7 @@ public static class Lan
     /// <summary>Endpoints the phone may use over Wi-Fi. Settings, tests and pairing stay local-only.</summary>
     public static bool AllowedOverLan(PathString path) =>
         path == "/api/controls/spotify/state" || path.StartsWithSegments("/api/controls/spotify/action")
-        // Spotify library widget (#1283): user taps only; Program.cs also checks that the widget is enabled
-        // and that item links were returned by its currently authorized library view.
+        // Spotify library reads and optional web search; Program.cs checks that the search option is enabled.
         || path == "/api/controls/spotify/library"
         || path == "/api/controls/spotify/open/search"
         || path == "/api/controls/plex/state" || path.StartsWithSegments("/api/controls/plex/action")

@@ -1052,7 +1052,7 @@ test('Spotify search labels use the selected panel language',async({page})=>{
   await page.evaluate(()=>{const c=JSON.parse(localStorage.getItem('pb-demo-config'));c.display={language:'de'};localStorage.setItem('pb-demo-config',JSON.stringify(c));});
   await page.reload();
   await expect(page.getByRole('searchbox',{name:'Songs, Alben, Künstler und Playlists suchen'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Spotify suchen',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Auf Spotify suchen',exact:true})).toBeVisible();
 });
 
 test('Spotify library asks to reconnect when the account has not allowed playlists, in the panel language',async({page})=>{

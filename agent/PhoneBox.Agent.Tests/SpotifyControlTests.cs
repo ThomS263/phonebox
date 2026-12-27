@@ -374,7 +374,6 @@ public sealed class SpotifyControlTests
     private static string Items(IEnumerable<string> entries, bool next) =>
         "{\"items\":[" + string.Join(",", entries) + "],\"next\":" + (next ? "\"https://api.spotify.com/v1/next\"" : "null") + "}";
     private static string TrackJson(string uri) => "{\"uri\":\"" + uri + "\",\"name\":\"N\",\"artists\":[{\"name\":\"A\"}],\"popularity\":5,\"album\":{\"images\":[]}}";
-    private const string Episode = "spotify:episode:0000000000000000000003";
 
     // fake Spotify: two playlists (one not ours, 403s on items), 120 liked songs, 10 tracks per playlist
     private static Func<HttpRequestMessage, Task<HttpResponseMessage>> FakeLibrary(List<string> asked, List<string>? plays = null) => async r =>
@@ -390,7 +389,6 @@ public sealed class SpotifyControlTests
         if (path.EndsWith("/playlists/00000000000000000their/items")) return Json("{\"error\":{\"status\":403,\"message\":\"Forbidden\"}}", HttpStatusCode.Forbidden);
         if (path.EndsWith("/playlists/000000000000000000mine/items"))
             return Json(Items(Enumerable.Range(1, 10).Select(n => "{\"item\":" + TrackJson(Track(n)) + "}")
-                .Append("{\"item\":{\"uri\":\"" + Episode + "\",\"name\":\"Episode\",\"show\":{\"name\":\"Show\"}}}")
                 .Append("{\"item\":{\"uri\":\"spotify:local:Artist:Album:Song:180\",\"name\":\"Local\",\"artists\":[]}}"), false));
         if (path.EndsWith("/me/tracks"))
             return Json(Items(Enumerable.Range(offset + 1, Math.Min(50, 120 - offset)).Select(n => "{\"track\":" + TrackJson(Track(1000 + n)) + "}"), offset + 50 < 120));
@@ -473,11 +471,7 @@ public sealed class SpotifyControlTests
         Assert.Equal(count, asked.Count);
         // local files are skipped
         var tracks = await spotify.Library("playlist", Mine, 0, default);
-        Assert.Equal(11, tracks["items"]!.AsArray().Count);
-        Assert.True(spotify.LibraryItemShown("episode", Episode));
-        Assert.False(spotify.LibraryItemShown("track", Episode));
-        Assert.False(spotify.LibraryItemShown("track", Track(99))); // valid URI shape, but it was not listed
-        Assert.False(spotify.LibraryItemShown("artist", Track(1)));
+        Assert.Equal(10, tracks["items"]!.AsArray().Count);
         Assert.Contains(asked, a => a.StartsWith("GET /v1/playlists/000000000000000000mine/items?"));
     }
 
@@ -494,9 +488,7 @@ public sealed class SpotifyControlTests
         Assert.Empty(asked);
 
         await spotify.Library("playlists", null, 0, default);
-        Assert.True(spotify.LibraryItemShown("playlist", Mine));
         Assert.True((await spotify.Act("play-playlist", Mine, default)).Ok);
-        Assert.True(spotify.LibraryItemShown("playlist", Theirs)); // listed playlists can be opened even when Spotify denies listing their tracks
         Assert.Equal(Mine, (string?)JsonNode.Parse(plays[^1])!["context_uri"]);
         // track must come from that playlist
         await spotify.Library("playlist", Mine, 0, default);
@@ -514,7 +506,6 @@ public sealed class SpotifyControlTests
         Assert.NotEqual(0, spotify.LibraryCached);
         await spotify.Disconnect(default);
         Assert.Equal(0, spotify.LibraryCached);
-        Assert.False(spotify.LibraryItemShown("playlist", Mine));
         Assert.False((await spotify.Act("play-playlist", Mine, default)).Ok);
         Assert.Equal(3, plays.Count);
     }
