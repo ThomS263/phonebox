@@ -1454,8 +1454,8 @@ let unitShown = ''; // the unit the widgets last drew: a settings change redraws
 let phonePlace = null, phoneForecast = null;
 export const weatherCity = () => phonePlace?.city || cfg.weather?.city || '';
 export const radarLocation = () => {
-  const place = phonePlace || cfg.weather || DEFAULT_CFG.weather;
-  return { lat: Number(place.lat), lon: Number(place.lon), city: phonePlace?.city || cfg.weather?.city || place.city || '' };
+  const place = phonePlace || readPhonePlace() || cfg.weather || DEFAULT_CFG.weather;
+  return { lat: Number(place.lat), lon: Number(place.lon), city: place.city || cfg.weather?.city || '' };
 };
 function readPhonePlace() {
   try {
