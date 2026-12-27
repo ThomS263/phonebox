@@ -1,4 +1,4 @@
-import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, t, tick, tp, tpv } from '../main.js';
+import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, t, tick, tp, tpv, safeFetch, radarLocation } from '../main.js';
 import { W } from '../registry.js';
 import { cached, every, fresh } from './helpers.js';
 
@@ -158,5 +158,63 @@ W.moon = {
         q('.mo-next').textContent = age < syn / 2 ? next(syn / 2, 'Full moon') : next(syn, 'New moon');
       },
     };
+  },
+};
+
+// RainViewer tile radar. The map uses the same configured place as Weather and refreshes only while visible.
+W['rain-radar'] = {
+  needs: ['tick'],
+  create(box) {
+    box.classList.add('rain-radar');
+    const title = h('div', 'w-title', tp('Rain radar'), h('span', 'w-sub', ''));
+    const map = h('div', 'rr-map');
+    const controls = h('div', 'rr-controls');
+    const play = h('button', 'rr-play', tp('Play'));
+    const time = h('input', 'rr-time'); time.type = 'range'; time.min = '0'; time.max = '0'; time.value = '0'; time.setAttribute('aria-label', tp('Radar time'));
+    const attribution = h('span', 'rr-attribution', 'RainViewer · OpenStreetMap');
+    controls.append(play, time, attribution); box.append(title, map, controls);
+    let frames = [], frame = 0, running = false, timer = 0, loadedAt = 0, alive = true;
+    const paint = () => {
+      const { lat, lon } = radarLocation();
+      // Three static raster tiles around the selected location, enough to show local rain without a map SDK.
+      const z = 7, n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
+      const latRad = lat * Math.PI / 180;
+      const y = Math.floor((1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2 * n);
+      map.replaceChildren(...[-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => {
+        const tx = (x + dx + n) % n, ty = Math.max(0, Math.min(n - 1, y + dy));
+        const cell = h('div', 'rr-cell');
+        const img = h('img', 'rr-tile'); img.alt = ''; img.draggable = false;
+        img.src = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`; cell.append(img);
+        if (frames[frame]) {
+          const overlay = h('img', 'rr-overlay'); overlay.alt = ''; overlay.draggable = false;
+          overlay.src = `${frames[frame].host}${frames[frame].path}/256/${z}/${tx}/${ty}/2/1_1.png`;
+          cell.append(overlay);
+        }
+        return [cell];
+      })));
+      title.lastChild.textContent = radarLocation().city;
+    };
+    const load = async () => {
+      try {
+        const response = await safeFetch('https://api.rainviewer.com/public/weather-maps.json');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        const list = [...(data.radar?.past || []), ...(data.radar?.nowcast || [])];
+        if (!list.length) throw new Error('No radar frames');
+        frames = list.map(f => ({ ...f, host: data.host }));
+        frame = Math.max(0, (data.radar?.past || []).length - 1);
+        time.max = String(frames.length - 1); time.value = String(frame); loadedAt = Date.now(); paint();
+      } catch (_) { map.replaceChildren(h('div', 'rr-empty', tp('Radar unavailable'))); }
+    };
+    const stop = () => { running = false; clearInterval(timer); play.textContent = tp('Play'); };
+    play.onclick = () => {
+      if (running) { stop(); return; }
+      if (!frames.length) return;
+      running = true; play.textContent = tp('Pause');
+      timer = setInterval(() => { frame = (frame + 1) % frames.length; time.value = String(frame); paint(); }, 650);
+    };
+    time.oninput = () => { stop(); frame = Number(time.value); paint(); };
+    paint(); load();
+    return { update() { if (alive && Date.now() - loadedAt > 5 * 60_000) load(); }, destroy() { alive = false; stop(); } };
   },
 };

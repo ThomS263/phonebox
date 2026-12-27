@@ -1453,6 +1453,10 @@ let unitShown = ''; // the unit the widgets last drew: a settings change redraws
 // the model is part of the key: another model is another forecast, fetched now rather than in up to 14 minutes
 let phonePlace = null, phoneForecast = null;
 export const weatherCity = () => phonePlace?.city || cfg.weather?.city || '';
+export const radarLocation = () => {
+  const place = phonePlace || cfg.weather || DEFAULT_CFG.weather;
+  return { lat: Number(place.lat), lon: Number(place.lon), city: phonePlace?.city || cfg.weather?.city || place.city || '' };
+};
 function readPhonePlace() {
   try {
     const p = JSON.parse(bridge?.weatherLocation?.() || 'null');

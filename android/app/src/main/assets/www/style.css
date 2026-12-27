@@ -675,6 +675,7 @@ body.toast-bg .tchg-a.delete, body.toast-bg .tchg-c .del { color: var(--toast-er
 }
 
 /* ---------- weather & forecast ---------- */
+.w-rain-radar{display:flex;flex-direction:column;gap:5px}.rr-map{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);min-height:0;flex:1;overflow:hidden;border-radius:8px;background:#dce7eb}.rr-cell{position:relative;min-width:0;min-height:0}.rr-tile,.rr-overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.rr-overlay{pointer-events:none}.rr-controls{display:flex;align-items:center;gap:7px;min-height:30px}.rr-play{border:0;border-radius:7px;background:var(--accent);color:var(--on-accent,#fff);padding:4px 10px;font:inherit}.rr-time{min-width:0;flex:1}.rr-attribution{font-size:9px;color:var(--muted);white-space:nowrap}.rr-empty{padding:10px;color:var(--muted)}
 .w-weather { display: flex; align-items: center; padding: 0 clamp(8px, 6cqmin, 18px); }
 .w-weather .wx { margin: 0; gap: 3cqw; }
 .w-weather .wx-icon, .w-weather .wx-temp { font-size: min(40cqh, 18cqw); }

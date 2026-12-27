@@ -87,6 +87,23 @@ test('every widget in the catalogue builds and runs without errors', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('rain radar loads recent frames, supports time selection and animation',async({page})=>{
+  await page.route('**/public/weather-maps.json',route=>route.fulfill({json:{host:'https://tilecache.rainviewer.com',radar:{past:[{time:1,path:'/v2/radar/one'},{time:2,path:'/v2/radar/two'}],nowcast:[]}}}));
+  await page.route('https://tilecache.rainviewer.com/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('')}));
+  await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('')}));
+  await page.goto('/panel/');
+  await page.evaluate(()=>{localStorage.setItem('pb-demo-config',JSON.stringify({night:{enabled:false},shortcuts:[],pages:[{id:'p',title:'Radar',enabled:true,widgets:[{id:'r',type:'rain-radar',x:0,y:0,w:8,h:6,options:{}}]}]}));});
+  await page.reload();
+  await expect(page.locator('.rr-cell')).toHaveCount(9);
+  await expect(page.locator('.rr-overlay')).toHaveCount(9);
+  const slider=page.getByRole('slider',{name:'Radar time'});
+  await expect(slider).toHaveAttribute('max','1');
+  await slider.fill('0');
+  await expect(page.locator('.rr-overlay').first()).toHaveAttribute('src',/one/);
+  await page.getByRole('button',{name:'Play'}).click();
+  await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
+});
+
 test('charts explain unknown metrics and keep any known series', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/panel/');
