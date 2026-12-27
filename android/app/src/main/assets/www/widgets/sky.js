@@ -262,6 +262,7 @@ W['rain-radar'] = {
       if (ready.length < 2) return;
       running = true; play.textContent = tp('Pause');
       timer = setInterval(() => {
+        if (!active()) { stop(); return; }
         const shown = [...loaded.keys()].sort((a, b) => a - b);
         const at = shown.indexOf(selected); selected = shown[(at + 1 + shown.length) % shown.length]; render();
       }, 700);
