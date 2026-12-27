@@ -88,20 +88,47 @@ test('every widget in the catalogue builds and runs without errors', async ({ pa
 });
 
 test('rain radar loads recent frames, supports time selection and animation',async({page})=>{
-  await page.route('**/public/weather-maps.json',route=>route.fulfill({json:{host:'https://tilecache.rainviewer.com',radar:{past:[{time:1,path:'/v2/radar/one'},{time:2,path:'/v2/radar/two'}],nowcast:[]}}}));
-  await page.route('https://tilecache.rainviewer.com/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('')}));
-  await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from('')}));
+  let tiles=[];
+  await page.route('**/public/weather-maps.json',route=>route.fulfill({json:{host:'https://evil.example',radar:{past:[{time:1,path:'/v2/radar/one'},{time:2,path:'/v2/radar/two'},{time:3,path:'https://evil.example/redirect'}],nowcast:[{time:4,path:'/v2/radar/future'}]}}}));
+  await page.route('https://tilecache.rainviewer.com/**',route=>{tiles.push(route.request().url());return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#287bca"/></svg>'});});
+  await page.route('https://tile.openstreetmap.org/**',route=>route.abort());
   await page.goto('/panel/');
   await page.evaluate(()=>{localStorage.setItem('pb-demo-config',JSON.stringify({night:{enabled:false},shortcuts:[],pages:[{id:'p',title:'Radar',enabled:true,widgets:[{id:'r',type:'rain-radar',x:0,y:0,w:8,h:6,options:{}}]}]}));});
   await page.reload();
-  await expect(page.locator('.rr-cell')).toHaveCount(9);
-  await expect(page.locator('.rr-overlay')).toHaveCount(9);
+  await expect(page.locator('.rr-cell')).toHaveCount(4);
+  await expect.poll(()=>tiles.length,{timeout:3000}).toBe(4);
+  expect(tiles.every(url=>url.startsWith('https://tilecache.rainviewer.com/v2/radar/two/256/'))).toBe(true);
+  expect(tiles.every(url=>new URL(url).pathname.split('/').slice(-3,-1).every(n=>Number(n)>=0))).toBe(true);
+  await expect(page.getByRole('link',{name:'© RainViewer'})).toHaveAttribute('href','https://www.rainviewer.com/');
+  await expect(page.locator('.rr-ring')).toHaveCount(2);
+  await expect(page.locator('.rr-dot')).toHaveCount(1);
   const slider=page.getByRole('slider',{name:'Radar time'});
   await expect(slider).toHaveAttribute('max','1');
   await slider.fill('0');
-  await expect(page.locator('.rr-overlay').first()).toHaveAttribute('src',/one/);
+  await expect.poll(()=>tiles.length,{timeout:15000}).toBe(8);
+  await expect(page.locator('.rr-cell')).toHaveCount(4);
   await page.getByRole('button',{name:'Play'}).click();
   await expect(page.getByRole('button',{name:'Pause'})).toBeVisible();
+  await expect.poll(()=>slider.inputValue()).toBe('1');
+});
+
+test('rain radar backs off after a failed metadata request and stays idle off page',async({page})=>{
+  await page.clock.install(); let requests=0;
+  await page.route('**/public/weather-maps.json',route=>{requests++;return route.fulfill({status:503,body:'offline'});});
+  await page.goto('/panel/');
+  await page.evaluate(()=>localStorage.setItem('pb-demo-config',JSON.stringify({night:{enabled:false},shortcuts:[],pages:[
+    {id:'radar',title:'Radar',enabled:true,widgets:[{id:'r',type:'rain-radar',x:0,y:0,w:8,h:6,options:{}}]},
+    {id:'other',title:'Other',enabled:true,widgets:[{id:'c',type:'clock',x:0,y:0,w:8,h:6,options:{weather:false}}]},
+  ]})));
+  await page.reload();
+  await expect.poll(()=>requests).toBe(1);
+  await page.evaluate(async()=>{const m=await import('/panel/main.js');m.gotoPageRef('other');});
+  await page.clock.fastForward(1000);
+  await expect.poll(()=>page.evaluate(async()=>{const m=await import('/panel/main.js');return m.pages[m.curPage]?.id;})).toBe('other');
+  await page.clock.fastForward(6*60_000);
+  expect(requests).toBe(1);
+  await page.evaluate(async()=>{const m=await import('/panel/main.js');m.gotoPageRef('radar');});
+  await expect.poll(()=>requests).toBe(2);
 });
 
 test('charts explain unknown metrics and keep any known series', async ({ page }) => {
