@@ -200,6 +200,13 @@ public sealed class LinuxMediaPlayerTests
     public void OnlySignalStylePlayerctlExitsTriggerTheWorkaround(int exitCode, bool expected) =>
         Assert.Equal(expected, MediaMonitor.IsPlayerctlCrashExit(exitCode));
 
+    [Theory]
+    [InlineData("Error: GDBus.Error:org.freedesktop.DBus.Error.InvalidArgs: No such property 'Metadata'", true)]
+    [InlineData("Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown", false)]
+    [InlineData(null, false)]
+    public void OnlyTheMissingMprisMetadataPropertyIsQuarantined(string? error, bool expected) =>
+        Assert.Equal(expected, MediaMonitor.IsMissingMprisMetadata(error));
+
     [Fact]
     public void PlayerctlIgnoreOptionsAreCombinedBeforeTheOriginalArguments()
     {

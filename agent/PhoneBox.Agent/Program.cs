@@ -333,6 +333,29 @@ app.MapGet("/api/controls/radio-logo", async (string? id, ControlDeck deck, Http
 app.MapGet("/api/controls/spotify/state", async (SpotifyControl spotify, CancellationToken ct) => Results.Json(await spotify.Snapshot(ct)));
 app.MapGet("/api/controls/spotify/library", async (string? view, string? id, int? page, SpotifyControl spotify, CancellationToken ct) =>
     Results.Json(await spotify.Library(view, id, page ?? 0, ct)));
+// Free-account path: open Spotify's own search or a validated Spotify URI on this computer. This does not
+// use the Premium-only Web API playback endpoints; the installed Spotify client handles playback itself.
+app.MapPost("/api/controls/spotify/open/{kind}", (string kind, string? uri, string? query) =>
+{
+    Uri target;
+    if (kind == "search")
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 160) return Results.BadRequest(new { error = "Enter a search up to 160 characters" });
+        target = new Uri("https://open.spotify.com/search/" + Uri.EscapeDataString(query.Trim()));
+    }
+    else
+    {
+        var prefix = kind switch { "playlist" => "spotify:playlist:", "track" => "spotify:track:", "album" => "spotify:album:", "artist" => "spotify:artist:", _ => "" };
+        if (prefix.Length == 0 || uri is null || !uri.StartsWith(prefix, StringComparison.Ordinal)
+            || !System.Text.RegularExpressions.Regex.IsMatch(uri[prefix.Length..], @"\A[A-Za-z0-9]{22}\z"))
+            return Results.BadRequest(new { error = "Invalid Spotify item" });
+        // Use Spotify's https deep link so it works through the platform's ordinary app/browser handler.
+        target = new Uri($"https://open.spotify.com/{kind}/{uri[prefix.Length..]}");
+    }
+    try { FeedMonitor.OpenInBrowser(target); return Results.Ok(new { ok = true }); }
+    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+    { return Results.Problem("Could not open Spotify on this computer"); }
+});
 app.MapPost("/api/controls/spotify/action/{action}", async (string action, string? id, string? playlist, SpotifyControl spotify, ControlDeck deck, CancellationToken ct) =>
 {
     var focus = action is "play-queued" or "playlist" or "play-playlist" or "play-track" or "play" or "next" or "prev";

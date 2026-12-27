@@ -114,6 +114,7 @@ public sealed class MediaMonitor : BackgroundService
     private volatile bool _disposed;
     private readonly object _ignoredPlayersGate = new();
     private readonly HashSet<string> _ignoredPlayers = [];
+    private readonly HashSet<string> _probedMprisMetadataPlayers = new(StringComparer.Ordinal);
     private sealed record PlayerctlStatuses(string Lines, string ReportedLines, bool Complete);
     private PlayerctlStatuses? _playerctlStatuses;
     private long _playerctlStatusReadAt = long.MinValue / 2;
@@ -216,7 +217,13 @@ public sealed class MediaMonitor : BackgroundService
         Func<Action<string>, Action, Action<int>, IDisposable?>? start = null;
         Func<int, bool>? onExit = null;
         if (Follow is { } testStart) start = (line, ended, _) => testStart(line, ended);
-        else if (ReadPlatform is null) { start = _linuxFollow; onExit = PlayerctlFollowerExited; }
+        else if (ReadPlatform is null)
+        {
+            // playerctl 2.4 aborts in libplayerctl when an MPRIS service advertises but cannot return Metadata.
+            // Probe each bus name through gdbus first; unlike playerctl this reports the bad property as an ordinary error.
+            DiscoverMprisMetadataPlayers();
+            start = _linuxFollow; onExit = PlayerctlFollowerExited;
+        }
         if (start is null || !_looping || _disposed) return null;
         // an end reads every second again at once
         var watch = new ChangeWatch(start, FollowLine, WantedForMs, FollowRetryMs,
@@ -318,6 +325,7 @@ public sealed class MediaMonitor : BackgroundService
             _readFailed = false;
             return (null, "");
         }
+        DiscoverMprisMetadataPlayers();
         RefreshIgnoredPlayers();
         var previous = _readPlayer ?? _shown?.Player;
         // every player, not playerctl's default one: without playerctld that is simply the first on the bus, so a paused
@@ -362,6 +370,38 @@ public sealed class MediaMonitor : BackgroundService
             : null;
 
     internal static bool IsPlayerctlCrashExit(int exitCode) => exitCode is 134 or 139;
+
+    internal static bool IsMissingMprisMetadata(string? error) =>
+        error?.Contains("No such property 'Metadata'", StringComparison.Ordinal) == true;
+
+    private void DiscoverMprisMetadataPlayers()
+    {
+        if (Sh.Which("gdbus") is null || Sh.Run("playerctl", "-l") is not { } listed) return;
+        foreach (var player in listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal))
+        {
+            if (player.Length > 128 || player.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))) continue;
+            lock (_ignoredPlayersGate) if (_probedMprisMetadataPlayers.Contains(player)) continue;
+            var result = Sh.RunKeepingResult("gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2." + player,
+                "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get",
+                "org.mpris.MediaPlayer2.Player", "Metadata");
+            if (result is null || result.ExitCode != 0 && !IsMissingMprisMetadata(result.Error)) continue;
+            var added = false;
+            lock (_ignoredPlayersGate)
+            {
+                _probedMprisMetadataPlayers.Add(player);
+                if (IsMissingMprisMetadata(result.Error))
+                {
+                    _ignoredPlayersRevision++;
+                    added = _ignoredPlayers.Add(player);
+                }
+            }
+            if (added)
+            {
+                log.LogInformation("media: ignoring MPRIS player {Player}; it does not provide Metadata", player);
+                RestartLinuxFollower();
+            }
+        }
+    }
 
     internal static string[] StoppedPlayerInstances(string? lines) =>
         (lines ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))

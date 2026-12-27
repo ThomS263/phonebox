@@ -117,9 +117,14 @@ then the playlist, then the song) and a heart for liked songs. Turn them off wit
 
 ### Spotify library
 
-The Spotify library widget (off until you add it) shows your playlists and your liked songs. Tap a playlist to see its
-tracks and **Play playlist** to start it; tap a track to play it inside that playlist, so the rest of the playlist follows.
-A liked song plays with the liked songs after it on the same page.
+The Spotify library widget (off until you add it) shows your playlists and your liked songs. Search opens Spotify's
+search on the computer; opening a playlist or track hands its Spotify link to the installed Spotify app. This path does
+not use Spotify's Premium-only playback endpoints. PhoneBox's normal media controls then control a local desktop player
+where that player exposes media keys or MPRIS controls. Spotify decides whether a Free account can play or skip a result.
+
+Playlist browsing still uses Spotify sign-in and the playlist scopes below. The **Spotify queue** widget uses Spotify's
+Web API playback state and controls, which Spotify restricts to Premium; use **Media remote** for the local desktop player
+when using a Free account.
 
 - Access: the widget needs three more Spotify scopes, `playlist-read-private`, `playlist-read-collaborative` and
   `user-library-read`. They are asked for only while a Spotify library widget is on an enabled page, so an account

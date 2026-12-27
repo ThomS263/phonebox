@@ -123,7 +123,7 @@ input.deck-mic-big-slider::-moz-range-track{width:8px}input.deck-mic-big-slider:
   .w-media-remote>.deck-toolbar>.deck-button{flex:1;min-width:0;min-height:26px;padding:0}
 }
 /* Spotify library (#1283) */
-.spl-tabs{display:flex;gap:6px;margin-bottom:6px;flex:none}.spl-tabs .deck-button{flex:1;min-height:34px;padding:5px 8px}.spl-back{gap:6px}.spl-arrow{font-size:22px;line-height:1;width:16px;flex:none}.control-deck .deck-button.spl-more{min-height:38px;flex:none}
+.spl-search{display:flex;gap:6px;margin-bottom:6px;flex:none}.spl-search-input{min-width:0;flex:1;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);padding:7px 9px;font:inherit}.spl-search-button{flex:none;border:0;border-radius:8px;background:var(--accent);color:var(--on-accent,#fff);padding:7px 10px;font:inherit}.spl-tabs{display:flex;gap:6px;margin-bottom:6px;flex:none}.spl-tabs .deck-button{flex:1;min-height:34px;padding:5px 8px}.spl-back{gap:6px}.spl-arrow{font-size:22px;line-height:1;width:16px;flex:none}.control-deck .deck-button.spl-more{min-height:38px;flex:none}
 [dir="rtl"] .radio-carousel,[dir="rtl"] .deck-trackpad{direction:ltr}
 [dir="rtl"] .radio-carousel .radio-card,[dir="rtl"] .deck-trackpad-surface{direction:rtl}
 /* Phone queue (#1638): the track the phone plays now, in the accent colour; the button to the phone's music switch */
