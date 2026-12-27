@@ -132,6 +132,7 @@ public sealed class MediaMonitor : BackgroundService
     private volatile bool _disposed;
     private readonly object _ignoredPlayersGate = new();
     private readonly HashSet<string> _ignoredPlayers = [];
+    private readonly HashSet<string> _probedMprisMetadataPlayers = new(StringComparer.Ordinal);
     private sealed record PlayerctlStatuses(string Lines, bool Complete);
     private PlayerctlStatuses? _playerctlStatuses;
     private long _playerctlStatusReadAt = long.MinValue / 2;
@@ -227,6 +228,7 @@ public sealed class MediaMonitor : BackgroundService
     private ChangeWatch? FollowWatch()
     {
         if (Volatile.Read(ref _follow) is { } made) return made;
+        if (Follow is null && ReadPlatform is null) DiscoverMprisMetadataPlayers();
         var start = Follow ?? (ReadPlatform is null ? _linuxFollow : null);
         if (start is null || !_looping || _disposed) return null;
         // an end reads every second again at once
@@ -341,6 +343,7 @@ public sealed class MediaMonitor : BackgroundService
     // ---------------------------------------------------------------- Linux: playerctl (MPRIS)
     private (MediaSnapshot?, string) ReadLinux()
     {
+        DiscoverMprisMetadataPlayers();
         if (Sh.Which("playerctl") is null)
         {
             if (!_warned) { _warned = true; log.LogInformation("media: install playerctl to show and control what is playing (sudo apt install playerctl)"); }
@@ -395,6 +398,38 @@ public sealed class MediaMonitor : BackgroundService
             : null;
 
     internal static bool IsPlayerctlCrashExit(int exitCode) => exitCode is 134 or 139;
+
+    internal static bool IsMissingMprisMetadata(string? error) =>
+        error?.Contains("No such property 'Metadata'", StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// playerctl 2.4 aborts in libplayerctl when an MPRIS service advertises but cannot return Metadata. Probe each
+    /// bus name through gdbus first; it reports the missing property as an ordinary error, so playerctl never sees it.
+    /// </summary>
+    private void DiscoverMprisMetadataPlayers()
+    {
+        if (!OperatingSystem.IsLinux() || Sh.Which("gdbus") is null || Sh.Run("playerctl", "-l") is not { } listed) return;
+        foreach (var player in listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal))
+        {
+            if (player.Length > 128 || player.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))) continue;
+            lock (_ignoredPlayersGate) if (_probedMprisMetadataPlayers.Contains(player)) continue;
+            var result = Sh.RunKeepingResult("gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2." + player,
+                "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.Get",
+                "org.mpris.MediaPlayer2.Player", "Metadata");
+            if (result is null || result.ExitCode != 0 && !IsMissingMprisMetadata(result.Error)) continue;
+            var added = false;
+            lock (_ignoredPlayersGate)
+            {
+                _probedMprisMetadataPlayers.Add(player);
+                if (IsMissingMprisMetadata(result.Error)) added = _ignoredPlayers.Add(player);
+            }
+            if (added)
+            {
+                log.LogInformation("media: ignoring MPRIS player {Player}; it does not provide Metadata", player);
+                RestartLinuxFollower();
+            }
+        }
+    }
 
     internal static string[] StoppedPlayerInstances(string? lines) =>
         (lines ?? "").Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))

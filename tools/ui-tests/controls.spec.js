@@ -1012,26 +1012,40 @@ test('Plex queue has player buttons that reach the player, and an option turns t
   await expect(page.locator('.sq-ctl')).toHaveCount(0);
 });
 
-// #1283: a track plays inside its playlist
-test('Spotify library opens a playlist, plays a track inside it, and lists liked songs',async({page})=>{
+// Free-account playback is handed to Spotify's own app, not the Premium-only playback API.
+test('Spotify library searches on the computer, opens selected items in Spotify, and lists liked songs',async({page})=>{
   await show(page,'spotify-library',{},{w:6,h:6});
-  // the demo mocks fetch in the page, record there
-  await page.evaluate(()=>{window.plays=[];const orig=window.fetch.bind(window);window.fetch=(url,init)=>{if(String(url).includes('/controls/spotify/action/'))window.plays.push(new URL(url,location.href).href);return orig(url,init);};});
+  await page.evaluate(()=>{window.opens=[];const orig=window.fetch.bind(window);window.fetch=(url,init)=>{if(String(url).includes('/controls/spotify/open/')){window.opens.push(new URL(url,location.href).href);return Promise.resolve(Response.json({ok:true,requested:true}));}return orig(url,init);};});
+  await page.getByRole('searchbox',{name:'Search songs, albums, artists, playlists'}).fill('paper lanterns');
+  await page.getByRole('button',{name:'Search Spotify',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.opens.length)).toBe(1);
+  await expect(page.locator('#toast')).toContainText('Spotify link sent to this computer');
+  expect(new URL(await page.evaluate(()=>window.opens[0])).searchParams.get('query')).toBe('paper lanterns');
   await expect(page.getByRole('button',{name:'Playlists',exact:true})).toHaveClass(/selected/);
   await page.getByRole('button',{name:'Desk focus · You',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Play playlist',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open in Spotify',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Open in Spotify',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.opens.length)).toBe(2);
+  expect(new URL(await page.evaluate(()=>window.opens.at(-1))).searchParams.get('uri')).toBe('spotify:playlist:'+'0'.repeat(22));
   await page.getByRole('button',{name:'Paper Lanterns · Neon Harbor',exact:true}).click();
-  await expect.poll(()=>page.evaluate(async()=>(await(await fetch('/agent/api/controls/spotify/state')).json()).current.name)).toBe('Paper Lanterns');
-  const sent=new URL(await page.evaluate(()=>window.plays.at(-1)));
-  expect(sent.pathname).toMatch(/\/play-track$/);
-  expect(sent.searchParams.get('playlist')).toBe('spotify:playlist:'+'0'.repeat(22));
-  expect(sent.searchParams.get('id')).toMatch(/^spotify:track:\d{22}$/);
+  await expect.poll(()=>page.evaluate(()=>window.opens.length)).toBe(3);
+  const sent=new URL(await page.evaluate(()=>window.opens.at(-1)));
+  expect(sent.pathname).toMatch(/\/spotify\/open\/track$/);
+  expect(sent.searchParams.get('uri')).toMatch(/^spotify:track:\w{22}$/);
   await page.getByRole('button',{name:'Back',exact:true}).click();
   await expect(page.getByRole('button',{name:'Late night · You',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Liked songs',exact:true}).click();
   await expect(page.getByRole('button',{name:'Liked songs',exact:true})).toHaveClass(/selected/);
   await expect(page.getByRole('button',{name:'Paper Lanterns · Neon Harbor',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Play playlist',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Open in Spotify',exact:true})).toHaveCount(0);
+});
+
+test('Spotify search and handoff labels use the selected panel language',async({page})=>{
+  await show(page,'spotify-library',{},{w:6,h:6});
+  await page.evaluate(()=>{const c=JSON.parse(localStorage.getItem('pb-demo-config'));c.display={language:'de'};localStorage.setItem('pb-demo-config',JSON.stringify(c));});
+  await page.reload();
+  await expect(page.getByRole('searchbox',{name:'Songs, Alben, Künstler und Playlists suchen'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Spotify suchen',exact:true})).toBeVisible();
 });
 
 test('Spotify library asks to reconnect when the account has not allowed playlists, in the panel language',async({page})=>{

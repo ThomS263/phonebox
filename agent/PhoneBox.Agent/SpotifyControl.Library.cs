@@ -11,7 +11,7 @@ public sealed partial class SpotifyControl
     internal const string NoLibraryWidget = "Add a Spotify library widget to an enabled page";
     internal const string LibraryReconnect = "Reconnect Spotify to allow playlists";
     internal const string NotOwnPlaylist = "Spotify lists the tracks only of playlists you own or collaborate on";
-    private const string LibraryGone = "That item is no longer available; refresh the list";
+    internal const string LibraryGone = "That item is no longer available; refresh the list";
     internal const int LibraryPageSize = 50;
     // max 250 playlists, 500 tracks
     internal const int PlaylistPages = 5, TrackPages = 10;
@@ -137,6 +137,18 @@ public sealed partial class SpotifyControl
         var auth = CurrentAuth();
         lock (_library) return _library.Where(e => e.Key.StartsWith(prefix, StringComparison.Ordinal) && Valid(e.Value, auth) && e.Value.Uris.Contains(uri))
             .Select(e => e.Value).MaxBy(e => e.ReadAt);
+    }
+
+    /// <summary>Whether a URI is still visible in the enabled library widget under the current Spotify account.</summary>
+    internal bool LibraryItemShown(string kind, string? uri)
+    {
+        if (!LibraryShown(_config.Get()) || uri is null || !PlaybackUri(uri)) return false;
+        if (kind == "playlist") return uri.StartsWith("spotify:playlist:", StringComparison.Ordinal) && PlaylistShown(uri);
+        var prefix = kind switch { "track" => "spotify:track:", "episode" => "spotify:episode:", _ => "" };
+        if (prefix.Length == 0 || !uri.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        var auth = CurrentAuth();
+        lock (_library) return _library.Any(e => (e.Key.StartsWith("liked|", StringComparison.Ordinal)
+            || e.Key.StartsWith("playlist|", StringComparison.Ordinal)) && Valid(e.Value, auth) && e.Value.Uris.Contains(uri));
     }
 
     // no context = liked song, plays with the rest of its page

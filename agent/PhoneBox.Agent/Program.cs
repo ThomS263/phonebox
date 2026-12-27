@@ -356,6 +356,42 @@ app.MapGet("/api/controls/radio-logo", async (string? id, ControlDeck deck, Http
 app.MapGet("/api/controls/spotify/state", async (SpotifyControl spotify, CancellationToken ct) => Results.Json(await spotify.Snapshot(ct)));
 app.MapGet("/api/controls/spotify/library", async (string? view, string? id, int? page, SpotifyControl spotify, CancellationToken ct) =>
     Results.Json(await spotify.Library(view, id, page ?? 0, ct)));
+// Free-account path: send Spotify search or a validated library URI to this computer's URL handler. This does not
+// use the Premium-only Web API playback endpoints; the user may get Spotify or the browser, depending on their handler.
+app.MapPost("/api/controls/spotify/open/{kind}", async (string kind, string? uri, string? query, SpotifyControl spotify, ConfigStore cfg, ControlDeck deck, CancellationToken ct) =>
+{
+    if (!SpotifyControl.LibraryShown(cfg.Get())) return Results.Ok(new { ok = false, error = SpotifyControl.NoLibraryWidget });
+    Uri target;
+    if (kind == "search")
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 160) return Results.Ok(new { ok = false, error = "Enter a search up to 160 characters" });
+        target = new Uri("https://open.spotify.com/search/" + Uri.EscapeDataString(query.Trim()));
+    }
+    else
+    {
+        var prefix = kind switch { "playlist" => "spotify:playlist:", "track" => "spotify:track:", "episode" => "spotify:episode:", _ => "" };
+        if (prefix.Length == 0 || uri is null || !uri.StartsWith(prefix, StringComparison.Ordinal)
+            || !System.Text.RegularExpressions.Regex.IsMatch(uri[prefix.Length..], @"\A[A-Za-z0-9]{22}\z"))
+            return Results.Ok(new { ok = false, error = "Invalid Spotify item" });
+        if (!spotify.LibraryItemShown(kind, uri)) return Results.Ok(new { ok = false, error = SpotifyControl.LibraryGone });
+        // Use Spotify's https deep link so it works through the platform's ordinary app/browser handler.
+        target = new Uri($"https://open.spotify.com/{kind}/{uri[prefix.Length..]}");
+    }
+    try
+    {
+        await deck.RunWithMediaFocusAsync(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            FeedMonitor.OpenInBrowser(target);
+            deck.StopAllRadios();
+            return Task.FromResult(true);
+        }, ct);
+        // This confirms that the system URL handler accepted the launch request, not that Spotify itself began playback.
+        return Results.Ok(new { ok = true, requested = true });
+    }
+    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+    { return Results.Ok(new { ok = false, error = "Could not send the Spotify link to this computer" }); }
+});
 app.MapPost("/api/controls/spotify/action/{action}", async (string action, string? id, string? playlist, SpotifyControl spotify, ControlDeck deck, CancellationToken ct) =>
 {
     var focus = action is "play-queued" or "playlist" or "play-playlist" or "play-track" or "play" or "next" or "prev";
