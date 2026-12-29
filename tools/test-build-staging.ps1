@@ -3,7 +3,7 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ('phonebox-build-test-' + [guid]
 $scriptPath = Join-Path $fixture 'scripts/build.ps1'
 $project = Join-Path $fixture 'agent/PhoneBox.Agent/PhoneBox.Agent.csproj'
 $wrapper = Join-Path $fixture 'android/gradlew.bat'
-$apk = Join-Path $fixture 'android/app/build/outputs/apk/release/app-release.apk'
+$apk = Join-Path $fixture 'android/app/build/outputs/apk/github/release/app-github-release.apk'
 foreach ($path in @($scriptPath, $project, $apk)) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
 }

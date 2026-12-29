@@ -222,6 +222,18 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
     }
 
     [Fact]
+    public void AnAppFromGooglePlayIsLeftToGooglePlay()
+    {
+        const string dump = "Packages:\n  Package [net.oxog.phonebox.deskpanel] (3ec2f24):\n    versionName=0.9.26\n    installerPackageName=com.android.vending\n    installerPackageUid=10123\n";
+        Assert.True(UpdateService.AppFromPlayOn(dump));
+        Assert.True(UpdateService.AppFromPlayOn(dump.Replace("\n", "\r\n")));
+        Assert.False(UpdateService.AppFromPlayOn(dump.Replace("com.android.vending", "com.google.android.packageinstaller"))); // by hand
+        Assert.False(UpdateService.AppFromPlayOn(dump.Replace("com.android.vending", "null")));                               // adb install
+        Assert.False(UpdateService.AppFromPlayOn(dump.Replace("installerPackageName", "initiatingPackageName")));
+        Assert.False(UpdateService.AppFromPlayOn(""));
+    }
+
+    [Fact]
     public void TheAppCountsAsInstalledOnlyForTheUserOnTheScreen()
     {
         Assert.Equal(0, UpdateService.ForegroundUser("0\n"));
@@ -264,6 +276,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         var dir = Path.Combine(Path.GetTempPath(), "pb-upd-retry-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var prevAppVer = UpdateService.AppVersion;
+        UpdateService.PlayAppVersion = null;
         var prevLastSeen = Interlocked.Read(ref ApprovalStore.PhoneLastSeen);
         try
         {
@@ -340,6 +353,39 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
             ios.Request.Headers["X-PhoneBox-Platform"] = "ios";
             await gate.InvokeAsync(ios, () => Task.CompletedTask);
             Assert.Equal("0.0.1", UpdateService.AppVersion);
+
+            // a phone with the app from Google Play is never offered the update, and doesn't hide it from the other one
+            UpdateService.AppReported("0.0.1", "github-phone", fromPlay: false);
+            UpdateService.AppReported("0.0.2", "play-phone", fromPlay: true);
+            Assert.True(svc.Status() is { AppUpdate: true, AppVersion: "0.0.1", AppFromPlay: false });
+            UpdateService.AppReported("0.0.3", "github-phone", fromPlay: true); // the same phone, now with the app from Google Play
+            Assert.True(svc.Status() is { AppUpdate: false, AppVersion: "0.0.3", AppFromPlay: true });
+            Assert.True(svc.Status(includeAndroid: false) is { AppVersion: null, AppFromPlay: false });
+            UpdateService.PlayAppVersion = null;
+
+            // an up-to-date phone that spoke last doesn't take the update away from an older one (#2714)
+            UpdateService.ForgetPhoneApps();
+            UpdateService.AppReported("0.0.1", "old-phone", fromPlay: false);
+            UpdateService.AppReported(ver, "new-phone", fromPlay: false);
+            Assert.False(svc.Status().AppUpdate);
+            Assert.True(svc.AnyAppUpdate);
+            UpdateService.AppReported(ver, "old-phone", fromPlay: false); // updated
+            Assert.False(svc.AnyAppUpdate);
+            UpdateService.AppReported("0.0.1", "old-phone", fromPlay: false);
+            UpdateService.AppReported("0.0.1", "old-phone", fromPlay: true); // Google Play updates it from now on
+            UpdateService.AppReported(ver, "new-phone", fromPlay: false);
+            Assert.False(svc.AnyAppUpdate);
+            UpdateService.AppReported("0.0.1", "old-phone", fromPlay: false);
+            UpdateService.AppReported(ver, "new-phone", fromPlay: false);
+            var later = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance)
+                { DownloadsDir = Path.Combine(dir, "dl0"), Clock = () => DateTime.UtcNow + UpdateService.PhoneAppKept };
+            httpField.SetValue(later, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums)));
+            await later.CheckAsync();
+            Assert.True(svc.AnyAppUpdate);
+            Assert.False(later.AnyAppUpdate); // away for a day
+            UpdateService.ForgetPhoneApps();
+            UpdateService.PlayAppVersion = null;
+            UpdateService.AppVersion = "0.0.1";
 
             await svc.ApplyAsync();
             Assert.NotNull(svc.Status().Error);

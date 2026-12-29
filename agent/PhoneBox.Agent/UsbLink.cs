@@ -133,6 +133,12 @@ public sealed partial class UsbLink(int port, string pin)
         string.IsNullOrEmpty(authorization) ? [] :
         SerialsOf(authorization).SelectMany(s => _devicesBySerial.GetValueOrDefault(s) ?? []).Distinct(StringComparer.Ordinal).ToList();
 
+    /// <summary>The ADB serials known to belong to <paramref name="deviceId"/> (in memory or loaded from usb-phones.json).</summary>
+    internal string[] SerialsForDevice(string deviceId) =>
+        !PhoneRegistry.IsValidId(deviceId) ? [] :
+        _devicesBySerial.Where(kv => kv.Value.Contains(deviceId, StringComparer.Ordinal))
+            .Select(kv => kv.Key).ToArray();
+
     /// <summary>Keeps which device ids each USB serial came with in <paramref name="path"/>, across agent restarts.</summary>
     public void UseDevicesFile(string path)
     {

@@ -9,7 +9,8 @@ import android.provider.ContactsContract
 /**
  * The name of the contact with a phone number, for a call whose notification only shows the number. One lookup of one number when
  * a call rings, and only if the owner allowed Contacts; the contacts are never read in bulk, stored or sent: only the name of the
- * caller of that call goes to the Mac, in that call's notification.
+ * caller of that call goes to the Mac, in that call's notification. The app from Google Play has no Contacts permission, so there
+ * nothing is looked up and the number stays.
  */
 object ContactNames {
     // below Android 6 the permission is granted when the app is installed

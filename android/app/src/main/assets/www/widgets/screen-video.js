@@ -113,15 +113,21 @@ function codecOf(bytes) {
 
 // onLive(width, height): the first frame shows; onEnd(wasLive): the stream is over, for whatever reason;
 // onStats({ fps, skipped, kbps, decodeMs, lagMs }) every second
-export function screenVideo(url, headers, video, { onLive, onEnd, onStats }) {
+export function screenVideo(url, headers, video, { onLive, onEnd, onStats, maxQueueBytes: cap = 4 << 20 }) {
+  const maxQueueBytes = Number.isFinite(cap) && cap > 0 ? cap : 4 << 20;
   const ctl = new AbortController();
   const source = new MediaSource();
   const src = URL.createObjectURL(source);
-  let stopped = false, live = false, ended = false, buffer = null, trim = 0;
+  let stopped = false, live = false, ended = false, buffer = null, trim = 0, queuedBytes = 0, wake = null;
   const queue = [];
+  const release = () => { if (wake) { const fn = wake; wake = null; fn(); } };
+  const enqueue = (chunk) => { queue.push(chunk); queuedBytes += chunk.length; };
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    queue.length = 0;
+    queuedBytes = 0;
+    release();
     ctl.abort();
     video.removeEventListener('loadeddata', shown);
     video.removeAttribute('src');
@@ -160,7 +166,10 @@ export function screenVideo(url, headers, video, { onLive, onEnd, onStats }) {
       }
     }
     if (queue.length) {
-      try { buffer.appendBuffer(queue.shift()); } catch (_) { finish(); }
+      const next = queue.shift();
+      queuedBytes -= next.length;
+      if (queuedBytes < maxQueueBytes) release();
+      try { buffer.appendBuffer(next); } catch (_) { finish(); }
     }
   };
 
@@ -173,6 +182,11 @@ export function screenVideo(url, headers, video, { onLive, onEnd, onStats }) {
       const reader = r.body.getReader();
       let head = new Uint8Array(0);
       for (;;) {
+        // pause reading while the decoder falls behind so the in-memory queue never grows without bound
+        while (!stopped && queuedBytes >= maxQueueBytes) {
+          await new Promise((resume) => { wake = resume; });
+        }
+        if (stopped) break;
         const { done, value } = await reader.read();
         if (done || stopped) break;
         received += value.length;
@@ -188,9 +202,9 @@ export function screenVideo(url, headers, video, { onLive, onEnd, onStats }) {
           buffer = source.addSourceBuffer(type);
           buffer.addEventListener('updateend', pump);
           buffer.addEventListener('error', finish);
-          queue.push(head);
+          enqueue(head);
           head = null;
-        } else queue.push(value);
+        } else enqueue(value);
         pump();
         if (video.paused && live) video.play().catch(() => {});
       }

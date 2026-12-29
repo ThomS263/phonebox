@@ -40,6 +40,7 @@ jobs:
       - run: |
           python3 tools/check-release.py
           python3 tools/test-winget-manifests.py
+          python3 tools/test-homebrew-cask.py
           python3 tools/test-docs-only.py
 
   android:
@@ -53,7 +54,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle   # the Gradle distribution and dependencies, so a download hiccup does not fail the build
+      # The Gradle distribution and dependencies. The version number is in build.gradle.kts, so a release changes the key:
+      # restore-keys then starts from the last cache and only what is new is downloaded. setup-java's own cache started
+      # from nothing, in the release run of all, and one refused download (429) stopped it.
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       # Robolectric downloads its Android runtime jar from Maven Central when the unit tests start; a network hiccup there
       # failed the whole job several times. The jar is cached by Robolectric version (keep the key in step with build.gradle.kts).
       - name: Cache the Robolectric Android runtime
@@ -76,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phonebox-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/github/debug/app-github-debug.apk
 
   ui-shards:
     name: UI tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})

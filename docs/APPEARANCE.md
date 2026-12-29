@@ -17,6 +17,7 @@ Open **General → Appearance** for global defaults. Choose a surface preset, th
 | Page edge padding | 0–32 CSS pixels | Global, page |
 | Widget border | Inherit / on / off | Global, page, widget |
 | Widget shadow | Inherit / on / off | Global, page, widget |
+| Thick sliders | Off / on: a wide bar in place of the thin line, for every slider of the panel | Display |
 | Album art tint | Off / Subtle / Vivid / Immersive (see [below](#album-art-tint)) | Display, page |
 
 Use **Show live appearance preview** and choose a page to see unsaved settings in the real panel renderer.

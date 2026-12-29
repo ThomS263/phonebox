@@ -30,7 +30,7 @@ public sealed class MediaMonitor : BackgroundService
     /// from one value, so it can't pair one player's snapshot with another player that a poll just switched to.</summary>
     // MacSystem: read from the Mac's Now Playing (controlled through it), not from an app's AppleScript; kept with the
     // snapshot, so a control asks the same backend as the reading it acts on
-    private sealed record Shown(MediaSnapshot Snap, string? Player, bool MacSystem = false);
+    private sealed record Shown(MediaSnapshot Snap, string? Player, AlbumArt? Cover, bool MacSystem = false);
     private volatile Shown? _shown;
     private MediaSnapshot? _snap => _shown?.Snap;
     private string _artUrl = "";
@@ -159,19 +159,23 @@ public sealed class MediaMonitor : BackgroundService
     /// </summary>
     public MediaSnapshot? Peek() => Reading();
 
-    public MediaSnapshot? Snapshot()
+    public MediaSnapshot? Snapshot() => SnapshotWithArtwork().Snapshot;
+
+    internal (MediaSnapshot? Snapshot, AlbumArt? Cover) SnapshotWithArtwork()
     {
         var now = Environment.TickCount64;
         var wasIdle = IsIdle(Interlocked.Exchange(ref _lastRequest, now), now);
         FollowWatch()?.Ask(); // first: the reading it wakes then knows a follower reports changes
         if (wasIdle) Wake();
-        return Reading();
+        var shown = _shown;
+        return (Reading(shown), shown?.Cover);
     }
 
     // while a follower runs, the reading can be up to IdlePoll old; carried forward also once it stopped or ended, until
     // the next reading replaces it, so the bar does not jump back meanwhile
-    private MediaSnapshot? Reading() =>
-        Volatile.Read(ref _follow) is not null ? AsOfNow(_snap, System.Diagnostics.Stopwatch.GetTimestamp()) : _snap;
+    private MediaSnapshot? Reading() => Reading(_shown);
+    private MediaSnapshot? Reading(Shown? shown) =>
+        Volatile.Read(ref _follow) is not null ? AsOfNow(shown?.Snap, System.Diagnostics.Stopwatch.GetTimestamp()) : shown?.Snap;
 
     /// <summary>
     /// A playing reading carried forward to <paramref name="now"/> (Stopwatch ticks) once it is over a second old. The panel
@@ -288,13 +292,15 @@ public sealed class MediaMonitor : BackgroundService
             {
                 // a reading that failed keeps the player on screen, unless the choice now leaves that player out
                 // (and then nothing that counts is on screen: a control asks no player)
-                if (_readFailed && !ShownCounts()) _leftOut = true;
-                if (!_readFailed || !ShownCounts()) { _shown = null; Art = null; _macArtKey = ""; _macArtEncoded = ""; _macPositionKey = ""; _artUrl = ""; _artRetryAt = 0; _artBackoff = 0; }
+                // (asked once: Settings may save in between, and the player would go without being remembered as left out)
+                var counts = ShownCounts();
+                if (_readFailed && !counts) _leftOut = true;
+                if (!_readFailed || !counts) { _shown = null; Art = null; _macArtKey = ""; _macArtEncoded = ""; _macPositionKey = ""; _artUrl = ""; _artRetryAt = 0; _artBackoff = 0; }
                 return;
             }
             if (_macSystemMedia)
             {
-                _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, null, MacSystem: true);
+                _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, null, Art, MacSystem: true);
                 return;
             }
             if (_macArtKey.Length > 0) { _macArtKey = ""; _macArtEncoded = ""; _artUrl = "\0"; }
@@ -327,7 +333,7 @@ public sealed class MediaMonitor : BackgroundService
                 if (loaded is null) Art = null;
                 else if (Art is null || Art.Mime != loaded.Mime || !Art.Bytes.AsSpan().SequenceEqual(loaded.Bytes)) { Art = loaded; _artId++; }
             }
-            _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, _readPlayer);
+            _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, _readPlayer, Art);
         }
         finally
         {

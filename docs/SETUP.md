@@ -122,6 +122,8 @@ curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | b
   OPTIONS+="static_node=uinput"` in `/etc/udev/rules.d/60-uinput.rules`, `sudo usermod -aG uinput $USER`, then
   restart. Any program you run can then send key presses and mouse input, as PhoneBox does. ydotool presses the keys
   of a US layout, so on other layouts some characters come out different, and it types only ASCII.
+- **A tap on a session's message on Linux** (Settings › Display) brings its window to the front with `xdotool` on
+  X11, through a window manager that follows the EWMH standard, as most desktops do. Under Wayland it doesn't work yet.
 - **The Trackpad widget on Linux** moves the pointer with `xdotool` on X11. On Wayland (KDE Plasma, GNOME, wlroots)
   xdotool reaches only XWayland windows, so it uses `ydotool` **1.x** (Ubuntu 26.04, Debian 13, Fedora and Arch
   package it), whose `ydotoold` service must be running: 0.1.x can't hold a button or turn the wheel, so drag and
@@ -246,6 +248,19 @@ saved one. When the port is taken and the agent can't start to show its settings
   scoop install main/adb phonebox/phonebox
   ```
 
+- **Homebrew** (macOS): the same `PhoneBox.app` as the `.dmg`, with adb for the phone:
+
+  ```bash
+  brew tap ersinkoc/phonebox https://github.com/ersinkoc/phonebox
+  brew install --cask ersinkoc/phonebox/phonebox android-platform-tools
+  ```
+
+  The full name `ersinkoc/phonebox/phonebox` trusts just this cask, which Homebrew 6 and later ask for a tap that
+  isn't Homebrew's own. The app is not notarized, so macOS still blocks its first start: open it once, then *Open Anyway* as for
+  the `.dmg`. It updates itself, so `brew upgrade` replaces it only when it is older than the latest release.
+  `brew uninstall --cask phonebox` quits it and removes the app and its *Start at Login*; `--zap` also removes the
+  settings in `~/Library/Application Support/PhoneBox`. A `brew upgrade` or `brew reinstall` of PhoneBox goes through
+  that uninstall too, so tick *Start at Login* in the menu bar again afterwards.
 - **Linux in a container on a QNAP NAS**: [QNAP.md](QNAP.md) runs the agent in Container Station, for a panel that
   stays on without the computer, paired over Wi-Fi.
 - **winget**: a package (`ersinkoc.PhoneBox`) is prepared in [`packaging/winget`](../packaging/winget) for
@@ -258,7 +273,7 @@ saved one. When the port is taken and the agent can't start to show its settings
   `/TASKS=` or `/MERGETASKS=` leaves it as it is). The installer is not code-signed, and neither is the agent yet (see
   above), so SmartScreen may ask once: *More info › Run anyway*.
 - **From source** (for development): needs the [.NET 10 SDK](https://dotnet.microsoft.com/download) and `adb`. To build
-  the phone app it also needs **JDK 17** and **Android SDK Platform 35** (for example through Android Studio), with
+  the phone app it also needs **JDK 17** and **Android SDK Platform 36** (for example through Android Studio), with
   `JAVA_HOME` set and `ANDROID_HOME` or `android/local.properties` (`sdk.dir`) pointing at the SDK.
 
   ```powershell
@@ -431,7 +446,8 @@ The agent checks the latest GitHub release every 6 hours (or **Settings › Gene
 automatic updates on, installs the new APK on the phone with `adb install -r` while it is plugged in or connected over
 [Wi-Fi ADB](#updating-the-app-over-wi-fi-adb-android-11-or-later) (no prompt on the phone) and replaces its own files,
 then restarts. Android only accepts an update signed with the same key as the installed app; the agent never
-uninstalls to force one.
+uninstalls to force one. It also leaves an app from Google Play alone: Google Play updates that one, and **Phone app** under
+**Updates** says so.
 A phone on PhoneBox's own Wi-Fi link (one whose USB port only charges, for example) updates itself when you tap the
 update notice on the panel's status line: it gets the new APK from the agent over the paired connection, and Android
 asks you to allow PhoneBox to install apps (the first time) and to confirm the install. The agent fetches the APK from
@@ -473,6 +489,8 @@ and saves the new address. It keeps a connection only when the phone at that add
 number; another device there is disconnected, and that address is not tried again. Only remembered phones are ever
 connected, only at an IP address on your network (or Tailscale), and adb's own pairing still decides whether the phone
 lets this computer in: a phone that refuses shows **Refused: pair again**.
+
+If `scrcpy` is installed on this computer, **Settings › Phone connection** also shows a **Mirror with scrcpy** button for each phone connected over ADB (using PhoneBox's own `adb`).
 
 Each remembered phone has its own switch and a choice of connection:
 

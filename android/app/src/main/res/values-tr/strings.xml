@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Mac\'ten yanıt gelmedi: metin ulaşmış olabilir. Yeniden göndermeden önce Mac\'te kontrol edin.</string>
     <string name="bridge_notifications_switch">Bildirimleri Mac\'te göster</string>
     <string name="bridge_notifications_help">Aramalar, mesajlar ve uygulama bildirimleri metinleriyle birlikte Mac’te görünür. Uygulamaları tek tek seçin veya Tüm uygulamalar’ı açın. Mac’teki Telefon köprüsü ayarlarından telefon bildirimlerini de açın.</string>
+    <string name="bridge_battery_switch">Bu telefonun pil durumunu paylaş</string>
+    <string name="bridge_battery_help">Pil seviyesini ve şarj durumunu yaklaşık 15 dakikada bir Cihaz pilleri bileşeni için seçilen bilgisayara gönderir.</string>
     <string name="bridge_media_switch">Telefonun müziğini Şimdi çalıyor’da göster</string>
     <string name="bridge_media_help">Bu telefonda çalan şarkı, bilgisayar hiçbir şey çalmıyorken Şimdi çalıyor widget\'ında görünür ve widget\'ın düğmeleri onu denetler. Telefondan asla çıkmaz. Bildirim erişimi gerekir.</string>
     <string name="bridge_badges_switch">Uygulamalar widget’ında bildirim rozetleri göster</string>

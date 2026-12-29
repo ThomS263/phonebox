@@ -279,6 +279,36 @@ public sealed class SteamLibraryTests : IDisposable
         Assert.Null(SteamLibrary.FindCover(Root, "999"));
     }
 
+    [Fact]
+    public void LocalizedCoversWithALanguageSuffixAreFound()
+    {
+        // Steam saves localized library art beside the plain names: library_600x900_schinese.jpg, header_tchinese.jpg…
+        Cover(Path.Combine("570", "a1b2c3", "library_600x900_schinese.jpg"));
+        Cover(Path.Combine("440", "header_tchinese.jpg"));
+        Cover("730_library_600x900_schinese_2x.jpg");
+        Cover(Path.Combine("731", "library_600x900_2x_tchinese.jpg"));
+        Cover(Path.Combine("732", "header_japanese.jpg"));
+        Cover(Path.Combine("733", "library_600x900_koreana_2x.jpg"));
+        Cover("734_library_600x900_german.jpg");
+
+        Assert.EndsWith(Path.Combine("570", "a1b2c3", "library_600x900_schinese.jpg"), SteamLibrary.FindCover(Root, "570"));
+        Assert.EndsWith(Path.Combine("440", "header_tchinese.jpg"), SteamLibrary.FindCover(Root, "440"));
+        Assert.EndsWith("730_library_600x900_schinese_2x.jpg", SteamLibrary.FindCover(Root, "730"));
+        Assert.EndsWith(Path.Combine("731", "library_600x900_2x_tchinese.jpg"), SteamLibrary.FindCover(Root, "731"));
+        Assert.EndsWith(Path.Combine("732", "header_japanese.jpg"), SteamLibrary.FindCover(Root, "732"));
+        Assert.EndsWith(Path.Combine("733", "library_600x900_koreana_2x.jpg"), SteamLibrary.FindCover(Root, "733"));
+        Assert.EndsWith("734_library_600x900_german.jpg", SteamLibrary.FindCover(Root, "734"));
+    }
+
+    [Fact]
+    public void ThePlainCoverIsPreferredOverALocalizedOne()
+    {
+        Cover(Path.Combine("570", "library_600x900.jpg"));
+        Cover(Path.Combine("570", "library_600x900_schinese.jpg"));
+
+        Assert.EndsWith(Path.Combine("570", "library_600x900.jpg"), SteamLibrary.FindCover(Root, "570"));
+    }
+
     [Theory]
     [InlineData("..\\570")]
     [InlineData("../570")]

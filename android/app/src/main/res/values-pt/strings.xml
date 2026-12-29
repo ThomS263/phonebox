@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Sem resposta do Mac: o texto pode ter chegado. Verifique no Mac antes de o enviar de novo.</string>
     <string name="bridge_notifications_switch">Mostrar notificações no Mac</string>
     <string name="bridge_notifications_help">Chamadas, mensagens e notificações de aplicações aparecem no Mac com o respetivo texto. Escolhe aplicações individuais ou ativa Todas as aplicações. Ativa também as notificações do telefone nas definições da ponte no Mac.</string>
+    <string name="bridge_battery_switch">Partilhar a bateria deste telemóvel</string>
+    <string name="bridge_battery_help">Envia o nível da bateria e o estado de carregamento para o computador selecionado para o widget Baterias do dispositivo a cada 15 minutos, aproximadamente.</string>
     <string name="bridge_media_switch">Mostrar a música do telemóvel em A reproduzir</string>
     <string name="bridge_media_help">A música que está a tocar neste telemóvel aparece no widget A reproduzir quando o computador não reproduz nada, e os botões do widget controlam-na. Nunca sai do telemóvel. Requer acesso às notificações.</string>
     <string name="bridge_badges_switch">Mostrar indicadores de notificação no widget Aplicações</string>

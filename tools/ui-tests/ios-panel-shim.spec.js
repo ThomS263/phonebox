@@ -8,14 +8,16 @@ const shim = fs.readFileSync(
   'utf8'
 );
 
-function panelBridge() {
+function panelBridge(extra = {}) {
   const requests = [];
   const replies = [];
+  const nativePosts = [];
   const window = {
     __phoneboxIOS: true,
     __phoneboxBridgeKey: 'test-key',
     __phoneboxKey: 'test-key',
     __phoneboxBridgeState: { pcs: [], version: 'test', is24Hour: true },
+    ...extra,
     location: { href: 'phonebox://localhost/www/index.html', protocol: 'phonebox:', host: 'localhost' },
     fetch: async () => ({ ok: true }),
     webkit: {
@@ -28,7 +30,7 @@ function panelBridge() {
             })));
           },
         },
-        phoneboxNative: { postMessage: async () => ({ ok: true }) },
+        phoneboxNative: { postMessage: async (message) => { nativePosts.push(message); return { ok: true }; } },
       },
     },
   };
@@ -38,7 +40,7 @@ function panelBridge() {
     Uint8Array, ArrayBuffer, Promise, Number, JSON, String, Object, TypeError,
   };
   vm.runInNewContext(shim, context);
-  return { window, requests, replies };
+  return { window, requests, replies, nativePosts };
 }
 
 async function drainReplies(replies) {
@@ -141,4 +143,20 @@ test('iOS trackpad bridge drops what waits when the screen view closes, but lets
     await drainReplies(replies);
     expect(payloads(requests).map(({ type }) => type)).toEqual(expected);
   }
+});
+
+test('the shim exposes window.Android only for the methods native declares, and caches pushed state', () => {
+  const { window, nativePosts } = panelBridge({ __phoneboxBridgeMethods: ['phoneMedia', 'clipboardText'] });
+  expect(typeof window.Android.phoneMedia).toBe('function');
+  expect(typeof window.Android.clipboardText).toBe('function');
+  expect(typeof window.Android.phoneQueue).toBe('undefined'); // not declared by native: absent, so the panel degrades
+  expect(window.Android.phoneMedia('test-key')).toBeUndefined(); // nothing pushed yet
+  expect(nativePosts.at(-1)).toMatchObject({ key: 'test-key', method: 'phoneMedia' });
+  window.Android.clipboardText('test-key', 'hello');
+  expect(nativePosts.at(-1)).toMatchObject({ key: 'test-key', method: 'clipboardText', args: ['hello'] });
+  window.__phoneboxBridgePush('phoneMedia', { track: 'x' });
+  expect(window.Android.phoneMedia('test-key')).toEqual({ track: 'x' });
+  const before = nativePosts.length;
+  expect(window.Android.phoneMedia('wrong-key')).toBeUndefined(); // the key gate fails closed
+  expect(nativePosts.length).toBe(before);
 });

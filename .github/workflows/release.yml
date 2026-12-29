@@ -53,7 +53,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+      # as in build.yml: a new version number starts from the last cache
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Signing key
         env:
           KEYSTORE: ${{ secrets.PHONEBOX_KEYSTORE_BASE64 }}
@@ -69,9 +77,9 @@ jobs:
           PHONEBOX_KEY_PASSWORD: ${{ secrets.PHONEBOX_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --console=plain
+          ./gradlew assembleGithubRelease --console=plain
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk "../dist/PhoneBox-${{ needs.version.outputs.version }}.apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "../dist/PhoneBox-${{ needs.version.outputs.version }}.apk"
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
@@ -264,7 +272,7 @@ jobs:
           v="${{ needs.version.outputs.version }}"
           gh release create "v$v" dist/* --title "PhoneBox $v" --notes-file notes.md --target "${{ github.sha }}" ${{ inputs.draft && '--draft' || '' }}
       # a draft's downloads are not public yet, so the package manifests follow only published releases
-      - name: Update the Scoop bucket and the winget manifests
+      - name: Update the Scoop bucket, the Homebrew cask and the winget manifests
         if: ${{ !inputs.draft }}
         run: |
           v="${{ needs.version.outputs.version }}"
@@ -282,10 +290,14 @@ jobs:
           open(p, 'w', encoding='utf-8').write(json.dumps(m, indent=4, ensure_ascii=False) + '\n')
           PY
           python3 packaging/winget/make-manifests.py "$v" "$sha"
+          # the cask of this tap (Casks/), from both disk images as released
+          python3 packaging/homebrew/make-cask.py "$v" \
+            "$(sha256sum "dist/PhoneBox-$v-osx-arm64.dmg" | cut -d' ' -f1)" \
+            "$(sha256sum "dist/PhoneBox-$v-osx-x64.dmg" | cut -d' ' -f1)" > Casks/phonebox.rb
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/phonebox.json packaging/winget/manifests
-          git commit -m "Scoop and winget manifests for $v"
+          git add bucket/phonebox.json Casks/phonebox.rb packaging/winget/manifests
+          git commit -m "Scoop, Homebrew and winget manifests for $v"
           # main may have moved on while the release ran (0.9.28): put the commit on top of it, then push
           for attempt in 1 2 3; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0

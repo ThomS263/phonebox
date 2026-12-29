@@ -291,3 +291,9 @@ backlit (the looks of the Synced lyrics widget's Lyric style are adapted from it
 https://github.com/VedSoni-dev/backlit
 MIT License, Copyright (c) 2026 VedSoni-dev
 (the same MIT terms as in the NAudio entry above)
+
+--------------------------------------------------------------------------------
+
+OpenCC (the Simplified → Traditional character table in Chinese.cs is generated from its STCharacters and TWVariants)
+https://github.com/BYVoid/OpenCC
+Apache License, Version 2.0 (the same terms as in the SQLitePCLRaw entry above)

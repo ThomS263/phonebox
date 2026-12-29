@@ -144,7 +144,35 @@ public sealed class SteamLibrary(ConfigStore config, ILogger<SteamLibrary> log)
     internal const int LaunchWaitMs = 10_000;
     // Size caps: a manifest or libraryfolders.vdf is a few KB, localconfig.vdf a few MB on a big account, a cover ~100 KB.
     internal const long MaxManifestBytes = 1 << 20, MaxLocalConfigBytes = 32L << 20, MaxRegistryBytes = 4 << 20, MaxCoverBytes = 4 << 20;
-    private static readonly string[] CoverNames = ["library_600x900.jpg", "library_600x900_2x.jpg", "library_capsule.jpg", "header.jpg"];
+    /// <summary>Steam's language codes for library art with a translated logo; a game only has files for the ones its developer uploaded.</summary>
+    private static readonly string[] CoverLanguages =
+    [
+        "schinese", "tchinese", "japanese", "koreana", "german", "french", "italian", "spanish", "portuguese",
+        "brazilian", "russian", "polish",
+    ];
+    private static readonly string[] CoverNames = CoverNamesFor();
+
+    /// <summary>
+    /// Each cover name, then its localized forms for every language in <see cref="CoverLanguages"/>:
+    /// library_600x900_schinese.jpg, library_600x900_schinese_2x.jpg, header_japanese.jpg, and the form with the
+    /// language after "_2x" that some caches use.
+    /// </summary>
+    private static string[] CoverNamesFor()
+    {
+        var names = new List<string>();
+        foreach (var name in (string[])["library_600x900.jpg", "library_600x900_2x.jpg", "library_capsule.jpg", "header.jpg"])
+        {
+            names.Add(name);
+            var ext = Path.GetExtension(name);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            foreach (var lang in CoverLanguages)
+            {
+                if (stem.EndsWith("_2x", StringComparison.Ordinal)) names.Add($"{stem[..^3]}_{lang}_2x{ext}");
+                names.Add($"{stem}_{lang}{ext}");
+            }
+        }
+        return [.. names];
+    }
 
     /// <summary>Guards the last results below (<see cref="_root"/> to <see cref="_error"/>, <see cref="_registryVdf"/>); never held while reading files.</summary>
     private readonly Lock _gate = new();
@@ -557,18 +585,28 @@ public sealed class SteamLibrary(ConfigStore config, ILogger<SteamLibrary> log)
             var options = new EnumerationOptions
             {
                 RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive,
+                AttributesToSkip = FileAttributes.ReparsePoint,
             };
+            var byName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                // One pass over the folder instead of one per candidate name, which is many with every language listed.
+                foreach (var file in Directory.EnumerateFiles(dir, "*", options))
+                {
+                    var name = Path.GetFileName(file);
+                    if (!byName.TryGetValue(name, out var paths)) byName[name] = paths = [];
+                    paths.Add(file);
+                }
+            }
+            catch { }
             foreach (var name in CoverNames)
             {
+                // Checked outside the enumeration so a folder that cannot be listed still gives its direct file.
                 var direct = Path.Combine(dir, name);
                 if (SafeCover(cache, direct)) return direct;
-                try
-                {
-                    foreach (var nested in Directory.EnumerateFiles(dir, name, options))
-                        if (SafeCover(cache, nested)) return nested;
-                }
-                catch { }
+                if (!byName.TryGetValue(name, out var paths)) continue;
+                foreach (var path in paths)
+                    if (SafeCover(cache, path)) return path;
             }
         }
         foreach (var name in CoverNames)

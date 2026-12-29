@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -31,7 +32,11 @@ public static class TrackpadHandler
 
     /// <summary>False when this phone may not move the pointer.</summary>
     public static bool ProcessPayload(ReadOnlySpan<byte> utf8, ConfigStore config, ILogger? log = null, CameraRoute route = CameraRoute.Local,
-        string? deviceId = null, bool overSocket = false)
+        string? deviceId = null, bool overSocket = false) =>
+        ProcessPayload(utf8, config, log, route, deviceId, overSocket, socket: null);
+
+    private static bool ProcessPayload(ReadOnlySpan<byte> utf8, ConfigStore config, ILogger? log, CameraRoute route,
+        string? deviceId, bool overSocket, WebSocket? socket)
     {
         try
         {
@@ -48,7 +53,7 @@ public static class TrackpadHandler
                 try
                 {
                     KeySender.TrackpadUsed(byRequest: !overSocket);
-                    Execute(msg, ex => ReportFailure(log, ex), deviceId);
+                    Execute(msg, ex => ReportFailure(log, ex), deviceId, socket);
                 }
                 catch (Exception ex)
                 {
@@ -63,12 +68,16 @@ public static class TrackpadHandler
         return true;
     }
 
-    public static void Execute(TrackpadPayload msg, Action<Exception>? onFailure = null, string? deviceId = null)
+    public static void Execute(TrackpadPayload msg, Action<Exception>? onFailure = null, string? deviceId = null) =>
+        Execute(msg, onFailure, deviceId, socket: null);
+
+    private static void Execute(TrackpadPayload msg, Action<Exception>? onFailure, string? deviceId, WebSocket? socket)
     {
         var action = (msg.Type ?? msg.Action)?.ToLowerInvariant();
+        var phone = deviceId ?? "";
         // a spot that could not be read leaves the pointer elsewhere, and the click meant for it must not land there
-        if (action is "move" or "moveto") _misplaced = null;
-        else if (action is not ("mouseup" or "up") && _misplaced is { } lost && lost == (deviceId ?? "")) return;
+        if (action is "move" or "moveto") _misplaced.TryRemove(phone, out _);
+        else if (action is not ("mouseup" or "up") && _misplaced.ContainsKey(phone)) return;
         switch (action)
         {
             case "move":
@@ -87,23 +96,43 @@ public static class TrackpadHandler
                 // the spot touched on the Camera widget's picture of the screen: dx and dy from 0 to 1 across display delta
                 if (msg.Dx is not { } x || msg.Dy is not { } y || !double.IsFinite(x) || !double.IsFinite(y)) break;
                 var display = msg.Delta is { } d && double.IsFinite(d) ? (int)Math.Clamp(Math.Round(d), 0, 64) : 0;
-                if (DisplayLayout.Touched(deviceId, display) is not { } area) { _misplaced = deviceId ?? ""; break; }
+                if (DisplayLayout.Touched(deviceId, display) is not { } area)
+                {
+                    if (_misplaced.Count >= 64 && !_misplaced.ContainsKey(phone))
+                        foreach (var stale in _misplaced.Keys) { if (_misplaced.TryRemove(stale, out _)) break; }
+                    _misplaced[phone] = 0;
+                    break;
+                }
                 var (px, py) = DisplayLayout.Point(area, x, y);
                 KeySender.MouseMoveTo(px, py);
                 break;
             }
             case "click":
-                _leftButtonDown = false;
-                KeySender.MouseClick();
+                lock (ButtonGate)
+                {
+                    _leftButtonDown = false;
+                    _heldBy = "";
+                    _heldBySocket = null;
+                    KeySender.MouseClick();
+                }
                 break;
             case "mousedown" or "down":
-                _leftButtonDown = true;
-                _heldBy = deviceId ?? "";
-                KeySender.MouseDown();
+                lock (ButtonGate)
+                {
+                    KeySender.MouseDown();
+                    _leftButtonDown = true;
+                    _heldBy = phone;
+                    _heldBySocket = socket;
+                }
                 break;
             case "mouseup" or "up":
-                _leftButtonDown = false;
-                KeySender.MouseUp();
+                lock (ButtonGate)
+                {
+                    _leftButtonDown = false;
+                    _heldBy = "";
+                    _heldBySocket = null;
+                    KeySender.MouseUp();
+                }
                 break;
             case "rightclick":
                 KeySender.MouseRightClick();
@@ -149,12 +178,14 @@ public static class TrackpadHandler
     }
 
     private static readonly object SocketsGate = new();
+    private static readonly object ButtonGate = new();
     private static int _openSockets;
-    private static volatile bool _leftButtonDown;
-    private static volatile string _heldBy = "";
-    private static volatile string? _misplaced; // the phone whose last moveto was on a picture of displays since changed
+    private static bool _leftButtonDown;
+    private static string _heldBy = "";
+    private static WebSocket? _heldBySocket;
+    private static readonly ConcurrentDictionary<string, byte> _misplaced = new(); // phones whose last moveto was on a picture of displays since changed
 
-    private static bool Holds(string? deviceId) => _leftButtonDown && _heldBy == (deviceId ?? "");
+    private static bool Holds(string? deviceId) { lock (ButtonGate) return _leftButtonDown && _heldBy == (deviceId ?? ""); }
 
     public static async Task HandleWebSocketAsync(WebSocket ws, ConfigStore config, ILogger? log, CancellationToken ct,
         Func<bool>? stillAuthorized = null, CameraRoute route = CameraRoute.Local, string? deviceId = null)
@@ -228,7 +259,7 @@ public static class TrackpadHandler
                 {
                     try
                     {
-                        ProcessPayload(buffer.AsSpan(0, result.Count), config, log, route, deviceId, overSocket: true);
+                        ProcessPayload(buffer.AsSpan(0, result.Count), config, log, route, deviceId, overSocket: true, socket: ws);
                     }
                     catch (Exception ex)
                     {
@@ -249,10 +280,16 @@ public static class TrackpadHandler
         finally
         {
             if (onPoke is not null) StateSignal.Changed -= onPoke;
-            if (_leftButtonDown)
+            lock (ButtonGate)
             {
-                _leftButtonDown = false;
-                try { KeySender.MouseUp(); } catch { }
+                var owner = ReferenceEquals(_heldBySocket, ws) || (_heldBySocket is null && _heldBy == (deviceId ?? ""));
+                if (_leftButtonDown && owner)
+                {
+                    _leftButtonDown = false;
+                    _heldBy = "";
+                    _heldBySocket = null;
+                    try { KeySender.MouseUp(); } catch { }
+                }
             }
             // the last Trackpad closed: Linux's virtual touchpad goes with it (over USB there is no socket; it goes when idle).
             // Counting and closing share one lock, so a socket opening meanwhile waits and its gestures are not cut short

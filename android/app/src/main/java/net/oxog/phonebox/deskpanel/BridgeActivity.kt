@@ -237,6 +237,15 @@ class BridgeActivity : Activity() {
         }
         add(card(*mediaViews.toTypedArray()), if (mediaOnly) 0 else 12)
         add(playersCard.view, 12)
+        lateinit var shareBattery: Switch
+        shareBattery = switchRow(getString(R.string.bridge_battery_switch), BridgePrefs.batteryEnabled(this)) { on ->
+            BridgeBatteryJob.setEnabled(this, on)
+            if (on && !BridgePrefs.batteryEnabled(this)) shareBattery.isChecked = false
+        }
+        add(card(
+            shareBattery,
+            label(getString(R.string.bridge_battery_help), 13f, mutedColor),
+        ), 12)
         // ---- notification badges on the panel's Apps widget (the counts never leave the phone)
         add(card(
             switchRow(getString(R.string.bridge_badges_switch), BridgePrefs.badgesEnabled(this)) { on ->
@@ -260,6 +269,7 @@ class BridgeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        BridgeBatteryJob.restore(applicationContext)
         // Android may have stopped the service (the Task Manager, an update): opening the screen brings it back
         if (!mediaOnly && BridgePrefs.clipboardEnabled(this) && BridgePrefs.clipboardState == ClipboardState.STOPPED) ClipboardService.sync(this)
         if (!mediaOnly) askForContactsOnce()
@@ -270,9 +280,10 @@ class BridgeActivity : Activity() {
     /**
      * With notifications on, Android's own question about Contacts, once: a ringing call then shows the contact's name on the Mac.
      * Only on phones whose calls need the lookup; the others never read Contacts, so they are not asked for them.
+     * The app from Google Play has no Contacts permission: there the Mac shows the number.
      */
     private fun askForContactsOnce() {
-        if (!NotificationFilter.looksUpCallers(Build.MANUFACTURER)) return
+        if (BuildConfig.FROM_PLAY || !NotificationFilter.looksUpCallers(Build.MANUFACTURER)) return
         if (Build.VERSION.SDK_INT < 23 || !BridgePrefs.notificationsEnabled(this) || ContactNames.allowed(this) || BridgePrefs.askedContacts(this)) return
         BridgePrefs.setAskedContacts(this)
         requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 2)

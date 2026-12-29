@@ -199,11 +199,13 @@ public sealed class WorkBuddyElicitationTests : IDisposable
     }
 
     [Fact]
-    public async Task TheCardCarriesNoPathAndNoSessionIdentity()
+    public async Task TheCardCarriesNoPathAndNoServerIdentity()
     {
-        // the hook's other fields name the user's home folder and the chat, and a
-        // schema's description is text the phone never needed: none of it leaves
-        // the computer, whatever the input carries
+        // the hook's other fields name the user's home folder and the chat's server, and a
+        // schema's description is text the phone never needed: none of it leaves the
+        // computer, whatever the input carries. The session id itself does leave — it is the
+        // chat's own id, the same one its status row carries, and the phone needs it to hang
+        // the waiting form on that row (see TheFormCardCarriesTheSessionId).
         var store = Store();
         var asking = WorkBuddyElicitation.HandleAsync(
             Json("""{"session_id":"chat-42","cwd":"C:\\Users\\me\\work\\app","transcript_path":"C:\\Users\\me\\t.json","hook_event_name":"Elicitation","mcp_server_name":"a2a-server","mode":"agent","url":"https://inner.example/u-1","elicitation_id":"e-9","message":"Confirm?","requested_schema":{"type":"object","description":"SECRET-SCHEMA-DESC","properties":{"ok":{"type":"string","description":"SECRET-FIELD-DESC","enum":["Yes","No"]}}}}"""),
@@ -211,9 +213,23 @@ public sealed class WorkBuddyElicitationTests : IDisposable
         var card = await CardAsync(store);
         var json = JsonSerializer.Serialize(card);
         Assert.Equal("", card.Cwd);
-        foreach (var secret in new[] { "chat-42", "me\\work", "t.json", "a2a-server", "inner.example", "e-9", "SECRET" })
+        foreach (var secret in new[] { "me\\work", "t.json", "a2a-server", "inner.example", "e-9", "SECRET" })
             Assert.DoesNotContain(secret, json);
         Assert.True(store.Decide(card.Id, "answer", "Yes"));
+        await asking;
+    }
+
+    [Fact]
+    public async Task TheFormCardCarriesTheSessionId()
+    {
+        // the card's Session is the chat's own id from the input, so the phone's isOf()
+        // (which requires a non-empty session) can hang the waiting form on the chat's row
+        // instead of counting it as an unnamed card
+        var store = Store();
+        var asking = WorkBuddyElicitation.HandleAsync(Json(Choose), Config(), store, Sessions(), CancellationToken.None);
+        var card = await CardAsync(store);
+        Assert.Equal("chat-42", card.Session);
+        Assert.True(store.Decide(card.Id, "answer", "Vue"));
         await asking;
     }
 

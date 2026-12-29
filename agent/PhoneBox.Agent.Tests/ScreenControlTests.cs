@@ -67,6 +67,9 @@ public sealed class ScreenControlTests : IDisposable
     [Fact]
     public void ATouchPointsAtThatSpotOfTheDisplayShown()
     {
+        DisplayLayout.Show(null, 1, Main);
+        DisplayLayout.Show(null, 2, Left);
+        DisplayLayout.Show(null, 0, DisplayLayout.Area(0));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.25, 1));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0, 1, 2));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 1, 1, 0));
@@ -76,6 +79,7 @@ public sealed class ScreenControlTests : IDisposable
     [Fact]
     public void APointOutsideThePictureStaysOnItsEdge()
     {
+        DisplayLayout.Show(null, 1, Main);
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, -3, 7, 1));
         Assert.Equal([new KeySender.MouseCall("moveto", 0, 1439, 0)], _calls);
     }
@@ -83,6 +87,8 @@ public sealed class ScreenControlTests : IDisposable
     [Fact]
     public void ADisplayThatIsGoneIsReadOnTheWholeDesktopLikeItsPicture()
     {
+        DisplayLayout.Show(null, 3, DisplayLayout.Area(0));
+        DisplayLayout.Show(null, 0, DisplayLayout.Area(0));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.5, 3));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.5, 0));
         Assert.Equal(2, _calls.Count);
@@ -92,6 +98,8 @@ public sealed class ScreenControlTests : IDisposable
     [Fact]
     public void NoMoveForANumberThatIsNotOrWithNoDisplayLeft()
     {
+        DisplayLayout.Show(null, 1, Main);
+        DisplayLayout.Show(null, 0, DisplayLayout.Area(0));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, double.NaN, 0.5, 1));
         TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, null, 1));
         DisplayLayout.Fake = () => [];
@@ -207,11 +215,105 @@ public sealed class ScreenControlTests : IDisposable
         Send("moveto"); Send("mousedown"); Send("rightClick"); Send("click");
         Assert.Equal(2, _calls.Count);
         // another phone, whose picture is of now, is not held back
+        DisplayLayout.Show("b", 2, moved);
+        DisplayLayout.Show("b", 2, moved);
         Send("moveto", "b"); Send("click", "b");
+        Assert.Equal(4, _calls.Count);
+        Send("click", "a");
         Assert.Equal(4, _calls.Count);
         DisplayLayout.Show("a", 2, moved);
         Send("moveto"); Send("click");
         Assert.Equal(6, _calls.Count);
+    }
+
+    [Fact]
+    public void ATapWithoutARecordedLayoutDoesNothing()
+    {
+        Assert.Null(DisplayLayout.Touched("a", 1));
+        TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.5, 1), deviceId: "a");
+        TrackpadHandler.Execute(new TrackpadPayload("click", null, null, null, null), deviceId: "a");
+        Assert.Empty(_calls);
+
+        DisplayLayout.Show("a", 1, Main);
+        Assert.Equal(Main, DisplayLayout.Touched("a", 1));
+        // once the table is cleared (or evicted), the missing record is rejected rather than assumed current
+        DisplayLayout.ForgetShown();
+        Assert.Null(DisplayLayout.Touched("a", 1));
+        TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.5, 1), deviceId: "a");
+        TrackpadHandler.Execute(new TrackpadPayload("click", null, null, null, null), deviceId: "a");
+        Assert.Empty(_calls);
+
+        DisplayLayout.Show("a", 1, Main);
+        TrackpadHandler.Execute(new TrackpadPayload("moveto", null, 0.5, 0.5, 1), deviceId: "a");
+        TrackpadHandler.Execute(new TrackpadPayload("click", null, null, null, null), deviceId: "a");
+        Assert.Equal(2, _calls.Count);
+    }
+
+    [Fact]
+    public async Task ClosingAnotherPhonesSocketDoesNotReleaseAHeldButton()
+    {
+        var store = Store();
+        var holder = new FakeSocket(["{\"type\":\"mousedown\"}"]);
+        var bystander = new FakeSocket([]);
+        var holderTask = TrackpadHandler.HandleWebSocketAsync(holder, store, null, default, deviceId: "holder");
+        await holder.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["mouseDown"], _calls.Select(c => c.Action));
+
+        // another phone's socket opens and closes: the holder's drag stays held
+        bystander.CloseNow();
+        await TrackpadHandler.HandleWebSocketAsync(bystander, store, null, default, deviceId: "other");
+        Assert.Equal(["mouseDown"], _calls.Select(c => c.Action));
+
+        // closing the holding socket itself releases the button
+        holder.CloseNow();
+        await holderTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["mouseDown", "mouseUp"], _calls.Select(c => c.Action));
+
+        // an HTTP fallback press (no socket owner) is still released when that same phone's socket closes,
+        // but never when an unrelated phone's socket closes
+        _calls.Clear();
+        Assert.Equal(200, await Post(store, "holder", "mousedown"));
+        var otherFallback = new FakeSocket([]);
+        otherFallback.CloseNow();
+        await TrackpadHandler.HandleWebSocketAsync(otherFallback, store, null, default, deviceId: "other");
+        Assert.Equal(["mouseDown"], _calls.Select(c => c.Action));
+
+        var holderReconnect = new FakeSocket([]);
+        holderReconnect.CloseNow();
+        await TrackpadHandler.HandleWebSocketAsync(holderReconnect, store, null, default, deviceId: "holder");
+        Assert.Equal(["mouseDown", "mouseUp"], _calls.Select(c => c.Action));
+    }
+
+    private sealed class FakeSocket(IEnumerable<string> messages) : System.Net.WebSockets.WebSocket
+    {
+        private readonly Queue<byte[]> _inbox = new(messages.Select(System.Text.Encoding.UTF8.GetBytes));
+        private readonly TaskCompletionSource _close = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private System.Net.WebSockets.WebSocketState _state = System.Net.WebSockets.WebSocketState.Open;
+        public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void CloseNow() => _close.TrySetResult();
+
+        public override System.Net.WebSockets.WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override System.Net.WebSockets.WebSocketState State => _state;
+        public override string? SubProtocol => null;
+        public override void Abort() => _state = System.Net.WebSockets.WebSocketState.Aborted;
+        public override Task CloseAsync(System.Net.WebSockets.WebSocketCloseStatus s, string? d, CancellationToken ct) { _state = System.Net.WebSockets.WebSocketState.Closed; return Task.CompletedTask; }
+        public override Task CloseOutputAsync(System.Net.WebSockets.WebSocketCloseStatus s, string? d, CancellationToken ct) { _state = System.Net.WebSockets.WebSocketState.Closed; return Task.CompletedTask; }
+        public override void Dispose() { }
+        public override Task SendAsync(ArraySegment<byte> b, System.Net.WebSockets.WebSocketMessageType t, bool e, CancellationToken ct) => Task.CompletedTask;
+        public override async Task<System.Net.WebSockets.WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken ct)
+        {
+            if (_inbox.Count > 0)
+            {
+                var bytes = _inbox.Dequeue();
+                bytes.CopyTo(buffer.Array!, buffer.Offset);
+                return new(bytes.Length, System.Net.WebSockets.WebSocketMessageType.Text, true);
+            }
+            Drained.TrySetResult();
+            await _close.Task.WaitAsync(ct);
+            _state = System.Net.WebSockets.WebSocketState.CloseReceived;
+            return new(0, System.Net.WebSockets.WebSocketMessageType.Close, true);
+        }
     }
 
     [Fact]
@@ -300,6 +402,58 @@ public sealed class ScreenControlTests : IDisposable
         video.StartMs = 40_000;
         var ran = video.Run(Stalls.File, Stalls.Args, new Microsoft.AspNetCore.Http.DefaultHttpContext().Response, () => true, default);
         Assert.Equal(ScreenVideo.Ran.Sent, await ran.WaitAsync(TimeSpan.FromSeconds(45)));
+    }
+
+    [Fact]
+    public async Task AViewerThatStopsReadingEndsTheStream()
+    {
+        var store = Store();
+        using var feeds = new CameraFeeds(store, NullLogger<CameraFeeds>.Instance, (_, _, _, _) => new Run(),
+            () => 1_000_000, () => "ffmpeg", timer: false, desktopSupported: true);
+        var video = Video(store, feeds);
+        video.StartMs = 40_000;
+        video.IdleMs = 300;
+        var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        var body = new BlockingBody();
+        ctx.Response.Body = body;
+        var ran = video.Run(Stalls.File, Stalls.Args, ctx.Response, () => true, default);
+        Assert.Equal(ScreenVideo.Ran.TimedOut, await ran.WaitAsync(TimeSpan.FromSeconds(45)));
+        Assert.True(body.WriteCanceled);
+    }
+
+    [Fact]
+    public void AnUnpluggedDisplayEndsTheStreamWhenTheDesktopBoundsChange()
+    {
+        var shown = DisplayLayout.Area(3); // unplugged: falls back to the whole desktop
+        var visible = shown ?? DisplayLayout.Area(0);
+        Assert.Null(shown);
+        Assert.True(ScreenVideo.SameLayout(3, shown, visible));
+        // another display is unplugged: display 3 is still absent, but the fallback desktop bounds changed
+        DisplayLayout.Fake = () => [Main];
+        Assert.False(ScreenVideo.SameLayout(3, shown, visible));
+        // display 3 comes back: the fallback stream must also end to switch to it
+        DisplayLayout.Fake = () => [Main, Left, new DisplayRect(2560, 0, 1920, 1080)];
+        Assert.False(ScreenVideo.SameLayout(3, shown, visible));
+    }
+
+    private sealed class BlockingBody : Stream
+    {
+        public bool WriteCanceled { get; private set; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] b, int o, int c) => throw new NotSupportedException();
+        public override long Seek(long o, SeekOrigin or) => throw new NotSupportedException();
+        public override void SetLength(long v) => throw new NotSupportedException();
+        public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException) { WriteCanceled = true; throw; }
+        }
     }
 
     [Fact]

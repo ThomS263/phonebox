@@ -128,6 +128,9 @@
     });
   }
 
+  // Native pushes a fresh value for a state method; the matching window.Android method returns it synchronously.
+  window.__phoneboxBridgePush = function (method, value) { bridgeState[method] = value; };
+
   if (window.__phoneboxIOS === true && typeof window.Android === 'undefined') {
     window.Android = {
       pcs: function (key) { return bridgeAllowed(key) ? JSON.stringify(bridgeState.pcs || []) : '[]'; },
@@ -143,6 +146,20 @@
       version: function (key) { return bridgeAllowed(key) ? String(bridgeState.version || '') : ''; },
       is24Hour: function (key) { return bridgeAllowed(key) ? bridgeState.is24Hour === true : true; }
     };
+    // Every other bridge method the native side declares supported, with the Android calling convention
+    // (the key first, then the method's own arguments): the call travels to PanelNativeBridge and the
+    // synchronous return is the last value native pushed for that method, undefined until it has.
+    ;(window.__phoneboxBridgeMethods || []).forEach(function (name) {
+      if (typeof window.Android[name] === 'function') return;
+      window.Android[name] = function (key) {
+        if (!bridgeAllowed(key)) return undefined;
+        nativeMessage(name, { args: Array.prototype.slice.call(arguments, 1) });
+        // A write the app carries out cannot answer synchronously over WebKit; the write itself never fails,
+        // so the panel's "did it take?" check sees true here instead of an error for a write that worked.
+        if (name === 'setClipboardText') return true;
+        return bridgeState[name];
+      };
+    });
   }
 
   function bridge() {

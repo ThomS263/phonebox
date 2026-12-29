@@ -13,9 +13,9 @@ $version = ([xml](Get-Content (Join-Path $root 'agent\PhoneBox.Agent\PhoneBox.Ag
 
 Write-Host "==> Android APK ($version)"
 Push-Location (Join-Path $root 'android')
-try { .\gradlew.bat assembleRelease --console=plain -q } finally { Pop-Location }
+try { .\gradlew.bat assembleGithubRelease --console=plain -q } finally { Pop-Location }
 if ($LASTEXITCODE) { throw 'Android release build failed' }
-Copy-Item (Join-Path $root 'android\app\build\outputs\apk\release\app-release.apk') (Join-Path $dist "PhoneBox-$version.apk") -Force
+Copy-Item (Join-Path $root 'android\app\build\outputs\apk\github\release\app-github-release.apk') (Join-Path $dist "PhoneBox-$version.apk") -Force
 
 # Self-contained single-file builds for every supported system (no .NET runtime needed), as in release.yml.
 # Zip files lose the Unix executable bit; install.sh and the agent's updater set it again.

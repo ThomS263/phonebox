@@ -72,6 +72,102 @@ test('chart title option replaces the computed label, and an empty or blank one 
   await expect(cards.nth(3).locator('.s-label')).toHaveText('Overview');
 });
 
+test('chart customColor option styles a single-series chart and hides in Settings for multi-series (#2617)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__chartStrokes = new WeakMap();
+    const origStroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function () {
+      const list = window.__chartStrokes.get(this.canvas) || [];
+      list.push(String(this.strokeStyle).toLowerCase());
+      window.__chartStrokes.set(this.canvas, list);
+      return origStroke.apply(this, arguments);
+    };
+  });
+  await page.goto('/panel/style.css');
+  await page.evaluate(() => {
+    localStorage.setItem('pb-demo-config', JSON.stringify({
+      display: { theme: 'system' }, night: { enabled: false }, shortcuts: [],
+      pages: [{ id: 'charts', title: 'Charts', widgets: [
+        { id: 'disk-c', type: 'chart', x: 0, y: 0, w: 3, h: 3, options: { title: 'Disk C:', metrics: ['disk'], customColor: true, color: '#f97316' } },
+        { id: 'disk-d', type: 'chart', x: 3, y: 0, w: 3, h: 3, options: { title: 'Disk D:', metrics: ['disk'], customColor: false, color: '#f97316' } },
+        { id: 'invalid', type: 'chart', x: 6, y: 0, w: 3, h: 3, options: { metrics: ['disk'], customColor: true, color: 'not-a-hex' } },
+        { id: 'multi', type: 'chart', x: 9, y: 0, w: 3, h: 3, options: { metrics: ['ram', 'cpu'], customColor: true, color: '#f97316' } },
+      ] }]
+    }));
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/panel/');
+  const cards = page.locator('.w-chart');
+  await expect(cards).toHaveCount(4);
+
+  const readColors = () => cards.evaluateAll((els) => els.map((el) => {
+    const canvas = el.querySelector('canvas');
+    const strokes = (canvas ? (window.__chartStrokes.get(canvas) || []) : []).filter((s) => s.startsWith('#'));
+    return { accent: el.style.getPropertyValue('--c').trim().toLowerCase(), strokes };
+  }));
+
+  // wait for at least 2 history samples so every chart strokes its series lines (ignoring rgba gridlines)
+  await expect.poll(async () => {
+    const info = await readColors();
+    return info.every((c) => c.strokes.length > 0);
+  }, { timeout: 10000 }).toBe(true);
+
+  const first = await readColors();
+  expect(first[0].accent).toBe('#f97316');
+  expect(first[0].strokes).toContain('#f97316');
+  expect(first[1].accent).not.toBe('#f97316');
+  expect(first[1].strokes).not.toContain('#f97316');
+  expect(first[2].accent).toBe('#38bdf8'); // fallback 6-digit hex when customColor is on with invalid value
+  expect(first[2].strokes).toContain('#38bdf8');
+  expect(first[3].accent).not.toBe('#f97316'); // multi-series keeps its own per-metric colours
+  expect(first[3].strokes).not.toContain('#f97316');
+
+  // switching theme calls widget.theme() and redraws with the custom colour preserved
+  await page.evaluate(() => { window.__chartStrokes = new WeakMap(); });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(async () => {
+    const info = await readColors();
+    return info.every((c) => c.strokes.length > 0);
+  }, { timeout: 10000 }).toBe(true);
+  const themed = await readColors();
+  expect(themed[0].accent).toBe('#f97316');
+  expect(themed[0].strokes).toContain('#f97316');
+  expect(themed[2].accent).toBe('#38bdf8');
+  expect(themed[2].strokes).toContain('#38bdf8');
+  expect(themed[3].strokes).not.toContain('#f97316');
+
+  await page.goto('/settings/#pages');
+  await expect(page.locator('#ver')).toHaveText(/^v\d/);
+  await page.evaluate(() => {
+    const p = curPage();
+    p.widgets.push({ id: 'chart-color-test', type: 'chart', x: 0, y: 0, w: 6, h: 3, options: { metrics: ['disk'] } });
+    selWidget = p.widgets.length - 1;
+    renderInspector();
+  });
+  const toggle = page.locator('#inspector label.check', { hasText: 'Use a custom colour' }).locator('input');
+  const picker = page.locator('#inspector .field', { has: page.getByText('Colour', { exact: true }) }).locator('input[type="color"]');
+  await expect(toggle).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await toggle.check();
+  await expect(picker).toBeVisible();
+  // adding a second series hides both the toggle and the colour picker
+  await page.locator('#inspector [data-multi-option="metrics"] input[value="cpu"]').check();
+  await expect(toggle).toHaveCount(0);
+  await expect(picker).toHaveCount(0);
+  // returning to one series shows them again
+  await page.locator('#inspector [data-multi-option="metrics"] input[value="cpu"]').uncheck();
+  await expect(toggle).toBeVisible();
+  await expect(picker).toBeVisible();
+  // stored config with one valid + one unknown metric still renders as one series, so controls stay visible
+  await page.evaluate(() => {
+    const p = curPage();
+    p.widgets[selWidget].options.metrics = ['cpu', 'unknown'];
+    renderInspector();
+  });
+  await expect(toggle).toBeVisible();
+  await expect(picker).toBeVisible();
+});
+
 test('Pages shows Windows sensor setup and the state reported by the agent', async ({ page }) => {
   await page.goto('/settings/');
   // the page asks for the same report by itself: the first answer is waited for, and every later one is the test's

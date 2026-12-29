@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">پاسخی از Mac نرسید: متن ممکن است رسیده باشد. پیش از ارسال دوباره، روی Mac بررسی کنید.</string>
     <string name="bridge_notifications_switch">نمایش اعلان‌ها روی Mac</string>
     <string name="bridge_notifications_help">تماس‌ها، پیام‌ها و اعلان‌های برنامه‌ها با متنشان روی Mac ظاهر می‌شوند. برنامه‌ها را تک‌تک انتخاب کنید یا «همه برنامه‌ها» را روشن کنید. اعلان‌های گوشی را در تنظیمات پل گوشی روی Mac نیز روشن کنید.</string>
+    <string name="bridge_battery_switch">اشتراک‌گذاری وضعیت باتری این تلفن</string>
+    <string name="bridge_battery_help">تقریباً هر ۱۵ دقیقه میزان باتری و وضعیت شارژ را برای ابزارک باتری دستگاه‌ها به رایانهٔ انتخاب‌شده می‌فرستد.</string>
     <string name="bridge_media_switch">نمایش موسیقی گوشی در «در حال پخش»</string>
     <string name="bridge_media_help">آهنگی که روی این گوشی پخش می‌شود، وقتی رایانه چیزی پخش نمی‌کند در ویجت «در حال پخش» نمایش داده می‌شود و دکمه‌های ویجت آن را کنترل می‌کنند. هرگز از گوشی خارج نمی‌شود. نیازمند دسترسی به اعلان‌هاست.</string>
     <string name="bridge_badges_switch">نمایش نشان‌های اعلان در ابزارک برنامه‌ها</string>

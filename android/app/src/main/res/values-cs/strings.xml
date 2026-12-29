@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Mac neodpověděl: text možná dorazil. Než ho pošlete znovu, zkontrolujte to na Macu.</string>
     <string name="bridge_notifications_switch">Zobrazovat oznámení v Macu</string>
     <string name="bridge_notifications_help">Na Macu se zobrazí hovory, zprávy a oznámení aplikací včetně textu. Vyberte jednotlivé aplikace nebo zapněte Všechny aplikace. Zapněte také oznámení z telefonu v nastavení telefonního mostu na Macu.</string>
+    <string name="bridge_battery_switch">Sdílet stav baterie tohoto telefonu</string>
+    <string name="bridge_battery_help">Přibližně každých 15 minut odešle úroveň baterie a stav nabíjení do vybraného počítače pro widget Baterie pro zařízení.</string>
     <string name="bridge_media_switch">Zobrazit hudbu z telefonu v Právě hraje</string>
     <string name="bridge_media_help">Skladba, která hraje v tomto telefonu, se zobrazí ve widgetu Právě hraje, když počítač nic nehraje, a tlačítka widgetu ji ovládají. Telefon neopouští. Vyžaduje přístup k oznámením.</string>
     <string name="bridge_badges_switch">Zobrazovat odznaky oznámení ve widgetu Aplikace</string>

@@ -493,6 +493,123 @@ test('Playback position follows the player after a seek while the slider still h
   await expect(slider).toBeFocused();
 });
 
+test('Media remote artwork follows the chosen source and clears when it has no cover', async ({ page }) => {
+  await show(page, 'media-remote', { showSources: true, showArtwork: true, showProgress: true }, { w: 6, h: 4 });
+  const remote = page.locator('.w-media-remote');
+  const cover = remote.locator('.deck-cover-row img');
+  await expect(cover).toBeVisible();
+  await expect(remote.getByRole('slider')).toBeInViewport({ ratio: 1 });
+  await remote.getByRole('button', { name: 'Browser' }).click();
+  await expect(remote.locator('.deck-track')).toHaveText('Engineering session');
+  await expect(cover).toHaveCount(0);
+  await expect(remote.getByRole('slider')).toBeEnabled();
+  await remote.getByRole('button', { name: 'Spotify' }).click();
+  await expect(cover).toBeVisible();
+  await expect(remote.locator('.deck-toolbar button')).toHaveCount(3);
+});
+
+test('Media remote recovers after two artwork failures on the same track', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    // The demo swaps artwork URLs for a built-in image before network interception.
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    window.coverFailures = 0;
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      ...src,
+      set(url) {
+        if (String(url).includes('/art?remote=') && window.coverFailures < 2) {
+          this.addEventListener('error', () => window.coverFailures++, { once: true });
+          url = 'data:image/png;base64,AA==';
+        }
+        src.set.call(this, url);
+      },
+    });
+  });
+  await show(page, 'media-remote', { showArtwork: true }, { w: 6, h: 4 });
+  await expect.poll(() => page.evaluate(() => window.coverFailures)).toBe(1);
+  await page.clock.fastForward(5100);
+  await expect.poll(() => page.evaluate(() => window.coverFailures)).toBe(2);
+  await expect(page.locator('.deck-track')).toHaveText('Midnight Circuit');
+  await expect(page.locator('.deck-cover-row')).toHaveCount(0);
+  await page.clock.fastForward(10100);
+  await expect(page.locator('.deck-cover-row img')).toBeVisible({ timeout: 10000 });
+});
+
+test('Media remote skips artwork by default, when pinned elsewhere and on compact tiles', async ({ page }) => {
+  // Observe src synchronously before the demo swaps it for an inline image.
+  await page.addInitScript(() => {
+    window.coverRequests = 0;
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      ...src,
+      set(url) {
+        if (String(url).includes('/art?remote=')) window.coverRequests++;
+        src.set.call(this, url);
+      },
+    });
+  });
+  await show(page, 'media-remote', { showArtwork: true }, { w: 6, h: 4 });
+  await expect(page.locator('.deck-cover-row img')).toBeVisible();
+  expect(await page.evaluate(() => window.coverRequests)).toBe(1);
+  for (const [options, w, h, title] of [
+    [{}, 6, 4, 'Midnight Circuit'],
+    [{ showArtwork: true, player: 'browser' }, 6, 4, 'Engineering session'],
+    [{ showArtwork: true }, 2, 2, 'Midnight Circuit'],
+  ]) {
+    await show(page, 'media-remote', options, { w, h });
+    await expect(page.locator('.deck-track')).toHaveText(title);
+    // Playback is enabled at the end of render, after the artwork decision.
+    await expect(page.getByRole('button', { name: 'Play or pause' })).toBeEnabled();
+    expect(await page.evaluate(() => window.coverRequests)).toBe(0);
+    await expect(page.locator('.deck-cover-row')).toHaveCount(0);
+  }
+});
+
+test('inline media sources keep focus, cache icons and fall back to initials', async ({ page }) => {
+  const requests = [];
+  await page.route('**/apps/icon?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const id = params.get('id');
+    requests.push([id, params.get('media')]);
+    if (id !== '1111111111111111') return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8"/></svg>' });
+  });
+  await show(page, 'media-remote', { showSources: true }, { w: 5, h: 3 });
+  const picker = page.locator('.deck-inline-sources');
+  const spotify = picker.getByRole('button', { name: 'Spotify' });
+  const browser = picker.getByRole('button', { name: 'Browser' });
+  await expect(spotify).toHaveText('S');
+  await spotify.focus();
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.mediaPolls = 0;
+    window.fetch = async (url, init) => {
+      const response = await original(url, init);
+      if (!String(url).includes('/controls/state')) return response;
+      const data = await response.json();
+      window.mediaPolls++;
+      data.media[0].iconId = window.badKey ? '../other' : '1111111111111111';
+      data.media[1].iconId = '2222222222222222';
+      return Response.json(data);
+    };
+  });
+  await expect(spotify.locator('img')).toBeVisible({ timeout: 10000 });
+  await expect(spotify).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.mediaPolls), { timeout: 10000 }).toBeGreaterThan(1);
+  await expect(browser).toHaveText('B');
+  await browser.click();
+  await expect(browser).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => { window.badKey = true; });
+  await expect(spotify).toHaveText('S', { timeout: 10000 });
+  // A slow run can cross the 15-second retry boundary for the missing icon.
+  for (const [id, media] of requests) {
+    expect(media).toBe('true');
+    expect(['1111111111111111', '2222222222222222']).toContain(id);
+  }
+  expect(requests.filter(([id]) => id === '1111111111111111')).toHaveLength(1);
+  expect([1, 2]).toContain(requests.filter(([id]) => id === '2222222222222222').length);
+});
+
 test('inline media sources share the existing selection and keep playback state', async ({ page }) => {
   await show(page, 'media-remote', { showSources: true },
     { w: 8, widgets: [{ id: 'sources', type: 'media-sources', x: 8, y: 0, w: 4, h: 6 }] });
@@ -1550,4 +1667,106 @@ test.describe('power buttons under a finger', () => {
     await expect.poll(fired, { timeout: 5000 }).toEqual(['power shutdown']);
     await finger('touchEnd');
   });
+});
+
+test('Media remote playback position is opt-in and seeks the selected player', async ({ page }) => {
+  await show(page, 'media-remote', { player: 'browser' }, { w: 6, h: 3 });
+  const remote = page.locator('.w-media-remote');
+  await expect(remote.locator('.deck-track')).toHaveText('Engineering session');
+  await expect(remote.getByRole('slider')).toHaveCount(0);
+  await page.goto('/settings/#pages');
+  await page.waitForFunction(() => cfg?.pages?.[0]?.id === 'controls');
+  await page.evaluate(() => { selWidget = 0; renderInspector(); });
+  const option = page.locator('#inspector label', { hasText: 'Playback position' }).locator('input');
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await page.locator('#save').click();
+  await expect(page.locator('#toast')).toHaveText(/^Saved/);
+  await page.goto('/panel/');
+  const slider = remote.getByRole('slider', { name: 'Playback position' });
+  await expect(slider).toHaveAttribute('aria-valuetext', '0:10 / 10:00');
+  await slider.press('ArrowRight');
+  await expect.poll(() => page.evaluate(async () =>
+    (await (await fetch('/agent/api/controls/state')).json()).media.find(p => p.id === 'browser').position
+  )).toBe(15000);
+  await slider.click();
+  await expect.poll(() => page.evaluate(async () =>
+    (await (await fetch('/agent/api/controls/state')).json()).media.find(p => p.id === 'browser').position
+  )).toBeGreaterThan(15000);
+});
+
+test('Media remote discards a stale drag and respects read-only and unknown timelines', async ({ page }) => {
+  await show(page, 'media-remote', { showSources: true, showProgress: true }, { w: 6, h: 3 });
+  const remote = page.locator('.w-media-remote');
+  const slider = remote.getByRole('slider');
+  await expect(slider).toBeEnabled();
+  await slider.evaluate(input => {
+    window.oldRange = input;
+    const original = window.fetch;
+    window.seeks = [];
+    window.fetch = async (url, init) => {
+      if (String(url).includes('op=seek')) window.seeks.push(url);
+      const response = await original(url, init);
+      if (!String(url).includes('/controls/state')) return response;
+      const data = await response.json();
+      const player = data.media.find(p => p.id === 'browser');
+      player.canSeek = false;
+      if (window.live) player.duration = 0;
+      return Response.json(data);
+    };
+  });
+  await remote.getByRole('button', { name: 'Browser', exact: true }).click();
+  await expect(slider).toBeDisabled({ timeout: 10000 });
+  await page.evaluate(() => {
+    window.oldRange.dispatchEvent(new Event('change'));
+    window.live = true;
+  });
+  await expect(slider).toHaveCount(0, { timeout: 10000 });
+  expect(await page.evaluate(() => window.seeks)).toEqual([]);
+  await expect(remote.getByRole('button', { name: 'Play or pause' })).toBeEnabled();
+});
+
+test('Media remote drops a pending seek when only the portable player name changes', async ({ page }) => {
+  await show(page, 'media-remote', { showProgress: true });
+  const remote = page.locator('.w-media-remote');
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.appName = 'First player';
+    window.seeks = [];
+    window.fetch = async (url, init) => {
+      if (String(url).includes('op=seek')) window.seeks.push(url);
+      const response = await original(url, init);
+      if (!String(url).includes('/controls/state')) return response;
+      const data = await response.json();
+      data.media = [{ ...data.media[0], id: 'current', name: window.appName }];
+      return Response.json(data);
+    };
+  });
+  const caption = remote.locator('.deck-caption');
+  await expect(caption).toHaveText('First player', { timeout: 10000 });
+  await remote.getByRole('slider').evaluate(input => {
+    window.drag = input;
+    input.dispatchEvent(new PointerEvent('pointerdown'));
+    input.value = '120000';
+    input.dispatchEvent(new Event('input'));
+    window.appName = 'Second player';
+  });
+  await expect(caption).toHaveText('Second player', { timeout: 10000 });
+  expect(await page.evaluate(() => {
+    window.drag.dispatchEvent(new Event('change'));
+    return window.drag.isConnected;
+  })).toBe(false);
+  expect(await page.evaluate(() => window.seeks)).toEqual([]);
+  await remote.getByRole('slider').press('ArrowRight');
+  await expect.poll(() => page.evaluate(() => window.seeks.length)).toBe(1);
+});
+
+test('Media remote progress leaves room for playback buttons on compact tiles', async ({ page }) => {
+  for (const [w, h] of [[2, 2], [5, 2], [6, 3]]) {
+    await show(page, 'media-remote', { showSources: true, showProgress: true }, { w, h });
+    const box = page.locator('.w-media-remote');
+    await expect(box.locator('.deck-track')).toHaveText('Midnight Circuit');
+    await expect(box.locator('.deck-toolbar button').first()).toBeInViewport({ ratio: 1 });
+    expect(await box.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
 });

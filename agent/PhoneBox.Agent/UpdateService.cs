@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace PhoneBox.Agent;
 
 public sealed record UpdateStatus(string AgentVersion, string? AppVersion, string? Latest, string? ReleaseUrl,
-    bool AgentUpdate, bool AppUpdate, long? LastCheck, string State, string? Error);
+    bool AgentUpdate, bool AppUpdate, long? LastCheck, string State, string? Error, bool AppFromPlay = false);
 
 /// <summary>
 /// Keeps the agent and the phone app up to date from GitHub releases (PhoneBox-&lt;v&gt;.apk and
@@ -39,8 +39,37 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PhoneFailure> _phoneFailures = new();
     internal Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
 
-    /// <summary>Android app version reported by the Android client.</summary>
+    /// <summary>Android app version reported by the Android client; an app from Google Play reports to <see cref="PlayAppVersion"/>.</summary>
     public static volatile string? AppVersion;
+
+    /// <summary>Version of an app from Google Play, which updates it: never offered here. Kept apart, so that such a phone
+    /// can't hide the update of another one that has the APK from GitHub.</summary>
+    public static volatile string? PlayAppVersion;
+    private static volatile string? _appVersionPhone; // the phone AppVersion came from
+
+    // what each phone with the APK from GitHub reported last: one phone's version says nothing about the others (#2714)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Version, DateTime At)> _phoneApps = new();
+    // a phone that was not here for this long no longer keeps the update offered
+    internal static readonly TimeSpan PhoneAppKept = TimeSpan.FromDays(1);
+    internal static void ForgetPhoneApps() => _phoneApps.Clear();
+
+    internal static void AppReported(string version, string? phone, bool fromPlay)
+    {
+        if (phone is not null)
+        {
+            if (fromPlay) _phoneApps.TryRemove(phone, out _);
+            else _phoneApps[phone] = (version, DateTime.UtcNow);
+        }
+        if (!fromPlay)
+        {
+            _appVersionPhone = phone;
+            AppVersion = version;
+            return;
+        }
+        PlayAppVersion = version;
+        // this phone had the APK from GitHub before: that version is gone with it
+        if (phone is not null && phone == _appVersionPhone) AppVersion = _appVersionPhone = null;
+    }
 
     public static bool RunningInstalled => SameFolder(AppContext.BaseDirectory, InstallDir);
 
@@ -97,12 +126,22 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     {
         var latest = _latest?.Version;
         var appVersion = includeAndroid ? AppVersion : null;
-        return new UpdateStatus(AppPaths.Version, appVersion, latest, _latest?.Url,
+        var playVersion = includeAndroid && appVersion is null ? PlayAppVersion : null;
+        return new UpdateStatus(AppPaths.Version, appVersion ?? playVersion, latest, _latest?.Url,
             latest is not null && Newer(latest, AppPaths.Version) && (RunningInBundle ? _latest!.AgentDmg : _latest!.AgentZip) is not null,
             includeAndroid && latest is not null && _latest!.Apk is not null
                 && (appVersion is not null && Newer(latest, appVersion) || PhoneRetryPending),
-            _lastCheck, _state, _error);
+            _lastCheck, _state, _error, playVersion is not null);
     }
+
+    /// <summary>
+    /// Whether any phone here has an older app than the latest release, whichever phone spoke last. For the phones' own
+    /// notice (each decides by its own version) and for getting the APK ready; <see cref="Status"/> stays about the last
+    /// phone, and an install over ADB asks each phone itself.
+    /// </summary>
+    public bool AnyAppUpdate => Status().AppUpdate
+        || _latest is { Apk: not null } latest
+            && _phoneApps.Values.Any(p => Clock() - p.At < PhoneAppKept && Newer(latest.Version, p.Version));
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -130,7 +169,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             // an automatic agent update goes first: an APK download holds the same gate for minutes and must not
             // hold up the agent's own update when no phone is waiting on it (#1274)
             if (cfg.Get().Updates.Auto) await ApplyAsync(ct, automatic: true);
-            if (Status().AppUpdate) await PrefetchPhoneApkAsync(ct);
+            if (AnyAppUpdate) await PrefetchPhoneApkAsync(ct);
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
         }
     }
@@ -480,6 +519,13 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 {
                     withoutApp.Add(serial);
                     SkipOnce(serial, "the PhoneBox app is not installed there, and an update never installs it (Settings › General › Install the phone app does)");
+                    continue;
+                }
+                // Google Play updates the app it installed. Its release can come later than GitHub's, so the version says nothing here.
+                if (AppFromPlayOn(dump))
+                {
+                    _phoneFailures.TryRemove(adb.StableIdOf(serial), out _);
+                    SkipOnce(serial, "the PhoneBox app there comes from Google Play, which updates it");
                     continue;
                 }
                 // updated another way meanwhile (by hand, or from a store): nothing to install, and no retry left (#353)
@@ -906,20 +952,32 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         return restored;
     }
 
-    /// <summary>Tidies what the previous update put aside (RemoveOldCopies), plus old downloads.</summary>
+    /// <summary>Tidies what the previous update put aside (RemoveOldCopies) unless a package manager owns the install folder, plus old downloads.</summary>
     private void CleanupOldFiles()
     {
+        foreach (var file in CleanupOldFiles(InstallDir, Downloads, PackageMarker.ManagedBy))
+            log.LogWarning("update: {File} was missing after an update that could not be put back; its earlier copy is in place again",
+                Path.GetRelativePath(InstallDir, file));
+    }
+
+    internal static IReadOnlyList<string> CleanupOldFiles(string installDir, string downloadsDir, string? managedBy, DateTime? nowUtc = null)
+    {
+        IReadOnlyList<string> restored = Array.Empty<string>();
+        if (managedBy is null)
+            try
+            {
+                if (Directory.Exists(installDir)) restored = RemoveOldCopies(installDir);
+            }
+            catch { }
         try
         {
-            if (Directory.Exists(InstallDir))
-                foreach (var file in RemoveOldCopies(InstallDir))
-                    log.LogWarning("update: {File} was missing after an update that could not be put back; its earlier copy is in place again",
-                        Path.GetRelativePath(InstallDir, file));
-            if (Directory.Exists(Downloads))
-                foreach (var f in Directory.EnumerateFileSystemEntries(Downloads).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)))
+            var cutoff = (nowUtc ?? DateTime.UtcNow).AddDays(-7);
+            if (Directory.Exists(downloadsDir))
+                foreach (var f in Directory.EnumerateFileSystemEntries(downloadsDir).Where(f => File.GetLastWriteTimeUtc(f) < cutoff))
                     try { if (Directory.Exists(f)) Directory.Delete(f, true); else File.Delete(f); } catch { }
         }
         catch { }
+        return restored;
     }
 
     /// <summary>True when this agent runs as a self-contained single file (the release builds).</summary>
@@ -1194,6 +1252,10 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         // the whole versionName field, and only a version that compares: 0.9.25+local or 0.9.26_local installs as before
         System.Text.RegularExpressions.Regex.Match(dumpsys, @"versionName=(\S+)") is { Success: true } m
         && Version.TryParse(latest, out var l) && Version.TryParse(m.Groups[1].Value.Split('-')[0], out var i) && i >= l;
+
+    /// <summary>Google Play installed the app on this phone, or updated it last ("dumpsys package").</summary>
+    internal static bool AppFromPlayOn(string dumpsys) =>
+        System.Text.RegularExpressions.Regex.IsMatch(dumpsys, @"(?m)^\s*installerPackageName=com\.android\.vending\s*$");
 
     internal static string[] PhoneTargets(string[] connected, bool appCurrent, string[] retry, Func<string, string>? idOf = null) =>
         appCurrent ? connected.Where(d => retry.Contains(idOf?.Invoke(d) ?? d)).ToArray() : connected;

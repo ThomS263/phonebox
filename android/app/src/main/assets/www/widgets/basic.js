@@ -1074,7 +1074,12 @@ W.chart = {
     // alone do not say which is which, so the typed title replaces the computed label; empty keeps it
     const ownTitle = typeof o.title === 'string' && o.title.trim() ? o.title : '';
     const label = ownTitle || (single ? metricLabel(single, 'name') : isNet ? tp('Network') : keys.map((k) => metricLabel(metrics[k], 'name')).join(' · '));
-    box.style.setProperty('--c', color((single || metrics[keys[0]]).color));
+    // a colour of your own for a single-series chart (#2617): two disk or sensor charts can look different;
+    // validated as 6-digit hex because chart() appends alpha digits directly to the stroke colour
+    const ownColor = single && o.customColor === true
+      ? (typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#38bdf8') : '';
+    const seriesColor = (m) => ownColor || color(m.color);
+    box.style.setProperty('--c', seriesColor(single || metrics[keys[0]]));
     const head = hideTitle ? null : h('div', 's-head', h('span', 's-label', label), h('span', 's-name', ''));
     const main = h('div', 's-main');
     const canvas = h('canvas');
@@ -1089,7 +1094,7 @@ W.chart = {
     if (keys.includes('cpu')) bindCpuDetails(box);
     else if (keys.includes('ram')) bindProcessLink(box, 'mem');
     return {
-      theme() { box.style.setProperty('--c', color((single || metrics[keys[0]]).color)); },
+      theme() { box.style.setProperty('--c', seriesColor(single || metrics[keys[0]])); },
       update() {
         const s = D.state;
         if (!s) return;
@@ -1129,7 +1134,7 @@ W.chart = {
         }
         chart(canvas, keys.map((k) => {
           const m = metrics[k];
-          return { data: hist[m.hist || k] || [], color: color(m.color), max: Math.max(m.rate ? floor : 0, m.max(s)) };
+          return { data: hist[m.hist || k] || [], color: seriesColor(m), max: Math.max(m.rate ? floor : 0, m.max(s)) };
         }), { grid: true });
       },
     };
@@ -1696,13 +1701,14 @@ W.sessions = {
     // One paint for the fold: rows in server order minus the ones currently live, then at
     // most one trailing control (Load more when a page follows, Retry after a failure, an
     // empty note when there is nothing). Called by every path that can change visibility.
-    const histPaint = (more, retry) => {
+    const histPaint = (more, retry, note) => {
       const live = liveIds();
       const kids = [];
       for (const [id, r] of histRows) {
         if (live.has(id)) continue; // hidden while live, kept so it returns when the chat ends
         kids.push(histRow(r));
       }
+      if (note) kids.push(note); // why the last page is missing, above its Retry
       if (more) kids.push(more);
       else if (retry) kids.push(retry);
       else if (!kids.length) kids.push(h('div', 'empty', tp('No history yet')));
@@ -1894,12 +1900,12 @@ W.sessions = {
       const timer = setInterval(load, 3000);
       return () => { gone = true; clearInterval(timer); };
     };
-    // WorkBuddy's setup check: three lines — the hook, the approval switch and the heartbeat's
-    // age. All of them come from the agent's own "work" frame (D.work.workbuddy: booleans the
-    // agent judged — the hook's settings path names the user's home folder and never travels),
-    // so the card also works over Wi-Fi and USB and never phones home for the path. Anything
-    // that cannot be read says "unknown" rather than "on": a check that fails must not pass
-    // itself (fail-loud). Values go in with textContent only. The card follows the latest
+    // WorkBuddy's setup check: four lines — the hook, the approval switch, the port match and
+    // the heartbeat's age. All of them come from the agent's own "work" frame (D.work.workbuddy:
+    // booleans the agent judged — the hook's settings path names the user's home folder and never
+    // travels), so the card also works over Wi-Fi and USB and never phones home for the path.
+    // Anything that cannot be read says "unknown" rather than "on": a check that fails must not
+    // pass itself (fail-loud). Values go in with textContent only. The card follows the latest
     // "work" frame every second while it is open, so the heartbeat's age keeps counting and
     // turns stale when the agent says so; it returns the function that stops that.
     const workbuddyCheck = (panel, first) => {
@@ -1915,9 +1921,15 @@ W.sessions = {
         // had no time at all: there is nothing to judge, so it reads unknown, not stale.
         const beat = s.heartbeat > 0 ? s.heartbeat : s.since > 0 ? s.since : null;
         const beatAge = beat != null ? Math.max(0, Math.round((agentClock() - beat) / 1000)) : null;
+        const skip = wb?.skipped;
+        const skipAge = skip != null && typeof skip === 'object' ? Math.max(0, Math.round((agentClock() - skip.at) / 1000)) : null;
         const rows = [
           [tp('Hook'), wb == null ? null : wb.installed === true ? tp('installed') : wb.installed === false ? tp('not installed') : null],
           [tp('Agent setting'), wb == null ? null : wb.approvals === true ? tp('on') : wb.approvals === false ? tp('off') : null],
+          // whether the hook commands in the settings files point at this agent's port:
+          // true when a match is found, false when a file was read but none matched,
+          // null (unknown) when no file could be read — a check that fails must not pass
+          [tp('Port'), wb == null ? null : wb.hookPortMatches === true ? tp('matches') : wb.hookPortMatches === false ? tp('does not match') : null],
           // A quiet heartbeat is a long silence, not a finished session — the row's own status
           // (drawn above) still says "working". Calling it "stale" reads as if the chat had ended,
           // so show how long ago the last beat was instead, in the panel's own words. Both spellings
@@ -1927,6 +1939,14 @@ W.sessions = {
           [tp('Last heartbeat'), beatAge == null ? null
             : beatAge < 60 ? tpv('{n}s ago', { n: beatAge })
             : t('time.ago', { dur: shortDur(beatAge * 1000) })],
+          // the latest silent-path receipt: why a WorkBuddy prompt was left to the computer
+          // instead of the phone, as a stable code and how long ago it happened. The code is
+          // a short ASCII enum — no question text, no chat words, no path — so it is safe to
+          // show on the phone. Undefined (an older agent that does not send the field) reads
+          // unknown; null (newer agent, nothing skipped) reads None.
+          [tp('Last not delivered'), skip === undefined ? null
+            : skip === null ? tp('None')
+            : skip.code + ' · ' + (skipAge < 60 ? tpv('{n}s ago', { n: skipAge }) : t('time.ago', { dur: shortDur(skipAge * 1000) }))],
         ];
         box.replaceChildren(h('div', 'conv-h', tp('WorkBuddy check')), ...rows.map(([label, text]) => {
           const strong = h('strong', null, text ?? tp('unknown'));
@@ -2184,7 +2204,9 @@ W.sessions = {
           // in the map, so the repaint only rebuilds a handful of DOM nodes and carries the
           // trailing button over. This runs even when histLoaded is false (e.g. after a failed
           // append): the rows already read stay visible and their live/hidden state stays current. #1693
-          histPaint(histBody.querySelector('.wb-history-more'), null);
+          const trailing = histBody.querySelector('.wb-history-more');
+          // a note beside the button says that the last page failed: it stays until Retry gets an answer
+          histPaint(trailing, null, trailing && histBody.querySelector('.empty'));
         }
         histWrap.hidden = !wbOn;
         }
@@ -3468,6 +3490,25 @@ W.command = {
   },
 };
 
+function linkYouTubeVideo(row, id) {
+  if (PREVIEW || !bridge?.openYouTubeVideo || typeof id !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+  row.setAttribute('role', 'button');
+  row.tabIndex = 0;
+  row.classList.add('push-video');
+  row.dataset.videoId = id;
+  const open = (event) => {
+    if (!event.isTrusted) return;
+    haptic();
+    bridge.openYouTubeVideo(id);
+  };
+  row.addEventListener('click', open);
+  row.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (!event.repeat) open(event);
+  });
+}
+
 W.push = {
   needs: ['push', 'tick'],
   create(box, { o }) {
@@ -3502,11 +3543,14 @@ W.push = {
         body = h('div', 'push-list', items.slice(0, 30).map((x) => {
           if (x && typeof x === 'object') {
             const li = h('div', 'pl-i', h('span', 'pl-l', x.label ?? x.title ?? x.name ?? ''), h('span', 'pl-v', fmtValue(x.value ?? x.status ?? '')));
+            linkYouTubeVideo(li, v.items ? x.youtubeVideoId : item?.data?.youtubeVideoId);
             const lc = LEVEL_COLOR[x.level || levelOf({ value: x.value ?? x.status })];
             if (lc) li.style.setProperty('--lc', lc);
             return li;
           }
-          return h('div', 'pl-i', h('span', 'pl-l', fmtValue(x)));
+          const li = h('div', 'pl-i', h('span', 'pl-l', fmtValue(x)));
+          if (!v.items) linkYouTubeVideo(li, item?.data?.youtubeVideoId);
+          return li;
         }));
       } else if (style === 'gauge') {
         const min = v.min ?? (typeof o.min === 'number' ? o.min : 0), max = v.max ?? (typeof o.max === 'number' ? o.max : 100);
@@ -3524,8 +3568,17 @@ W.push = {
         const bar = body.querySelector('.track i');
         if (bar) bar.style.width = Math.max(0, Math.min(100, v.progress * 100)) + '%';
       }
+      if (style !== 'list') linkYouTubeVideo(body, item?.data?.youtubeVideoId);
       box.className = box.className.replace(/\bps-\w+/g, '') + ' ps-' + style;
+      // Follow the focused video across refreshes and reordering, never a different video in its slot.
+      const active = document.activeElement;
+      const videoId = box.contains(active) && active?.dataset?.videoId;
       box.replaceChildren(title, body);
+      if (videoId) {
+        const target = body.dataset.videoId === videoId ? body
+          : Array.from(body.querySelectorAll('.push-video')).find((row) => row.dataset.videoId === videoId);
+        target?.focus({ preventScroll: true });
+      }
     };
     return { update: render };
   },

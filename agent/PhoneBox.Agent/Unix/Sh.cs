@@ -41,6 +41,11 @@ public static class Sh
 
     internal static ToolProcess.Result? RunKeepingResult(string tool, params string[] args) => RunCore(2000, tool, args);
 
+    /// <summary>How the tool ended, whatever its exit code; null when it is missing, ran out of time or was cancelled, so a
+    /// caller can tell a tool's "no" from no answer.</summary>
+    internal static ToolProcess.Result? RunKeepingResult(int timeoutMs, CancellationToken cancel, string tool, params string[] args) =>
+        RunCore(timeoutMs, tool, args, cancel);
+
     private static ToolProcess.Result? RunCore(int timeoutMs, string tool, string[] args, CancellationToken cancel = default)
     {
         var path = tool.Contains('/') ? tool : Which(tool);

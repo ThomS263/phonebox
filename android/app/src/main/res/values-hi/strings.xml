@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Mac से कोई जवाब नहीं आया: टेक्स्ट शायद पहुँच गया है। दोबारा भेजने से पहले Mac पर देख लें।</string>
     <string name="bridge_notifications_switch">Mac पर सूचनाएँ दिखाएँ</string>
     <string name="bridge_notifications_help">कॉल, मैसेज और ऐप की सूचनाएँ उनके टेक्स्ट के साथ Mac पर दिखती हैं। अलग-अलग ऐप चुनें या सभी ऐप चालू करें। Mac की फ़ोन ब्रिज सेटिंग में भी फ़ोन की सूचनाएँ चालू करें।</string>
+    <string name="bridge_battery_switch">इस फ़ोन की बैटरी की जानकारी साझा करें</string>
+    <string name="bridge_battery_help">“उपकरण बैटरी” विजेट के लिए लगभग हर 15 मिनट में बैटरी का स्तर और चार्जिंग की स्थिति चुने गए कंप्यूटर पर भेजें।</string>
     <string name="bridge_media_switch">फ़ोन का संगीत «अभी चल रहा है» में दिखाएँ</string>
     <string name="bridge_media_help">जब कंप्यूटर कुछ नहीं बजा रहा हो, तब इस फ़ोन पर चल रहा गाना «अभी चल रहा है» विजेट में दिखता है और विजेट के बटन उसे नियंत्रित करते हैं। यह फ़ोन से बाहर कभी नहीं जाता। सूचना एक्सेस ज़रूरी है।</string>
     <string name="bridge_badges_switch">ऐप्स विजेट में सूचना बैज दिखाएँ</string>

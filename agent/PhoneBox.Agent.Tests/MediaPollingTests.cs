@@ -50,6 +50,32 @@ public sealed class MediaPollingTests
     }
 
     [Fact]
+    public async Task PublishedSnapshotKeepsItsCoverWhileTheNextImageIsBeingPrepared()
+    {
+        byte[] png = [137, 80, 78, 71, 13, 10, 26, 10, 1];
+        using var monitor = new MediaMonitor(NullLogger<MediaMonitor>.Instance)
+        {
+            ReadPlatform = () => (new MediaSnapshot("Music", "First", "", "", true, 0, 1000, 0, true),
+                "data:image/png;base64," + Convert.ToBase64String(png))
+        };
+        await monitor.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (monitor.Peek() is null) await Task.Delay(10, timeout.Token);
+        }
+        finally { await monitor.StopAsync(default); }
+        var first = monitor.SnapshotWithArtwork();
+        Assert.Equal(png, first.Cover?.Bytes);
+        // The platform decoder updates its working image before Poll publishes the next pair.
+        monitor.ReadMacSystemMedia("""{"kMRMediaRemoteNowPlayingInfoTitle":"Second","kMRMediaRemoteNowPlayingInfoClientBundleIdentifier":"test.player"}""");
+        Assert.Null(monitor.Art);
+        var shown = monitor.SnapshotWithArtwork();
+        Assert.Equal("First", shown.Snapshot?.Title);
+        Assert.Same(first.Cover, shown.Cover);
+    }
+
+    [Fact]
     public async Task SnapshotWakesIdleMonitorForExactlyOneReading()
     {
         var playing = true;

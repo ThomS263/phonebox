@@ -17,9 +17,10 @@ async function load(page, language = 'en') {
 // The agent's "work" frame with the given today card on it; `today: null` is what an agent with the switch off sends.
 const setToday = (page, today) => page.evaluate(async (card) => {
   const { D, emit } = await import('/panel/main.js');
-  const base = D.work || { sessions: [], github: { user: null, notifications: 0, reviewRequests: [], myPrs: [], error: null },
-    workbuddy: { installed: true, approvals: false, sessions: true } };
-  D.work = { ...base, today: card };
+  let work = { sessions: [], github: { user: null, notifications: 0, reviewRequests: [], myPrs: [], error: null },
+    workbuddy: { installed: true, approvals: false, sessions: true }, ...D.work, today: card };
+  // the demo sends its own frames, without a card, whenever it likes: keep this one on them, or a slow run loses it halfway
+  Object.defineProperty(D, 'work', { configurable: true, enumerable: true, get: () => work, set: (w) => { work = { ...w, today: card }; } });
   emit('work');
 }, today);
 
@@ -94,13 +95,7 @@ test('a real day with nothing done still draws its zeroes', async ({ page }) => 
 test('the card carries counts only, never a name, a folder or a task subject', async ({ page }) => {
   await load(page);
   // the agent sends five numbers; even if a future agent slipped extra keys in, the card must not print them
-  await page.evaluate(async (card) => {
-    const { D, emit } = await import('/panel/main.js');
-    const base = D.work || { sessions: [], github: { user: null, notifications: 0, reviewRequests: [], myPrs: [], error: null },
-      workbuddy: { installed: true, approvals: false, sessions: true } };
-    D.work = { ...base, today: { ...card, name: 'secret-plan.md', path: 'C:\\Users\\someone\\proj\\a.ts', task: 'Rewrite the billing flow' } };
-    emit('work');
-  }, DAY);
+  await setToday(page, { ...DAY, name: 'secret-plan.md', path: 'C:\\Users\\someone\\proj\\a.ts', task: 'Rewrite the billing flow' });
   const card = page.locator('.wb-today');
   await expect(card).not.toBeEmpty();
   const text = await card.textContent();

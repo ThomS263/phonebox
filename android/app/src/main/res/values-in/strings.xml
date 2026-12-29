@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Tidak ada jawaban dari Mac: teks mungkin sudah sampai. Periksa di Mac sebelum mengirim lagi.</string>
     <string name="bridge_notifications_switch">Tampilkan notifikasi di Mac</string>
     <string name="bridge_notifications_help">Panggilan, pesan, dan notifikasi aplikasi muncul di Mac beserta teksnya. Pilih aplikasi satu per satu atau aktifkan Semua aplikasi. Aktifkan juga notifikasi ponsel di pengaturan Jembatan ponsel pada Mac.</string>
+    <string name="bridge_battery_switch">Bagikan status baterai ponsel ini</string>
+    <string name="bridge_battery_help">Kirim tingkat baterai dan status pengisian daya ke komputer yang dipilih sekitar setiap 15 menit untuk widget “Baterai perangkat”.</string>
     <string name="bridge_media_switch">Tampilkan musik ponsel di Sedang diputar</string>
     <string name="bridge_media_help">Lagu yang diputar di ponsel ini muncul di widget Sedang diputar saat komputer tidak memutar apa pun, dan tombol widget mengendalikannya. Tidak pernah keluar dari ponsel. Memerlukan akses notifikasi.</string>
     <string name="bridge_badges_switch">Tampilkan lencana notifikasi di widget Aplikasi</string>

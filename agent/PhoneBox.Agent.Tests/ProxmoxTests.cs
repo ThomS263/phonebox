@@ -60,8 +60,8 @@ public sealed class ProxmoxTests : IDisposable
     {
         Assert.Equal(
         [
-            new ProxmoxNode("pve1", true, 26, 16 * GB, 64 * GB, 172_800, 1000),
-            new ProxmoxNode("pve2", true, 3, 8 * GB, 32 * GB, 864_000, 1000),
+            new ProxmoxNode("pve1", true, 26, 16 * GB, 64 * GB, 172_800, 1000, 16),
+            new ProxmoxNode("pve2", true, 3, 8 * GB, 32 * GB, 864_000, 1000, 8),
             new ProxmoxNode("pve3", false, null, null, null, null, 1000),
         ], Read(Cluster).Nodes);
         // neither online nor offline: not known, and no figures
@@ -104,7 +104,7 @@ public sealed class ProxmoxTests : IDisposable
     public void ManyNodesAndStorages()
     {
         var a = Read(Cluster);
-        Assert.Equal(new ProxmoxTotals(26, "pve1", 24 * GB, 96 * GB, 510 * GB, 1100 * GB, 3, 3), a.Totals);
+        Assert.Equal(new ProxmoxTotals(26, "pve1", 24 * GB, 96 * GB, 510 * GB, 1100 * GB, 3, 3, 2, 16), a.Totals);
 
         var rows = Enumerable.Range(1, 40).Select(i => $$"""{"type":"node","node":"n{{i:00}}","status":"{{(i == 40 ? "offline" : i == 39 ? "unknown" : "online")}}","cpu":{{(i == 38 ? "0.9" : "0.1")}},"maxcpu":4,"mem":1000,"maxmem":4000}""")
             .Concat(Enumerable.Range(1, 38).Select(i => $$"""{"type":"storage","storage":"local","node":"n{{i:00}}","status":"available","disk":{{(i == 38 ? 95 : 10)}},"maxdisk":100}"""));
@@ -112,7 +112,7 @@ public sealed class ProxmoxTests : IDisposable
         Assert.Equal((32, 32), (a.Nodes.Count, a.Storages.Count));
         Assert.Equal(["n30", "n39", "n40"], a.Nodes.TakeLast(3).Select(n => n.Name)); // still by name
         Assert.Equal("n38", a.Storages[^1].Node); // the full one
-        Assert.Equal(new ProxmoxTotals(90, "n38", 38_000, 152_000, 465, 3800, 40, 38), a.Totals);
+        Assert.Equal(new ProxmoxTotals(90, "n38", 38_000, 152_000, 465, 3800, 40, 38, 38, 4), a.Totals);
     }
 
     [Theory(DisplayName = "What is no list of a cluster's resources is not one")]
@@ -131,7 +131,7 @@ public sealed class ProxmoxTests : IDisposable
              {"type":"qemu","vmid":1,"name":"t","node":"n","status":"running","template":"1"},{"type":"qemu","name":7,"node":"n","status":"running"},
              {"type":"lxc","vmid":2,"name":"odd","node":"n","status":"dancing"},{"type":"storage","storage":"s","node":"n","status":"available","shared":true,"disk":5,"maxdisk":0}]}
             """);
-        Assert.Equal([new ProxmoxNode("n", true, 50, null, null, null, 1000)], a.Nodes);
+        Assert.Equal([new ProxmoxNode("n", true, 50, null, null, null, 1000, 4)], a.Nodes);
         Assert.Equal([new ProxmoxGuest("odd", "ct", "n", "UNKNOWN", null, null, null, null)], a.Guests);
         Assert.Equal([new ProxmoxStorage("s", null, true, null, null)], a.Storages); // a size of 0 is one that was not read
         Assert.False(a.Refused);

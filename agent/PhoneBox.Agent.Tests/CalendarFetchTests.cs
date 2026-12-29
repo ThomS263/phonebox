@@ -95,6 +95,93 @@ public sealed class CalendarFetchTests : IDisposable
     }
 
     [Fact]
+    public void OnlyEnabledAgendaWidgetsCanExtendTheBoundedWindow()
+    {
+        var agenda = new WidgetConfig { Type = "agenda" };
+        agenda.Set("days", 18);
+        var hidden = new WidgetConfig { Type = "agenda" };
+        hidden.Set("days", 31);
+        var stack = new WidgetConfig { Type = "stack" };
+        stack.Set("widgets", new[] {
+            new { type = "agenda", enabled = true, options = new { days = 23 } },
+            new { type = "agenda", enabled = false, options = new { days = 31 } },
+        });
+        var cfg = new AgentConfig { Pages = [
+            new() { Widgets = [agenda, stack] },
+            new() { Enabled = false, Widgets = [hidden] },
+        ] };
+        Assert.Equal(23, CalendarMonitor.RequestedDaysAhead(cfg));
+        agenda.Set("days", 1000);
+        Assert.Equal(31, CalendarMonitor.RequestedDaysAhead(cfg));
+        cfg.Pages[0].Enabled = false;
+        Assert.Equal(14, CalendarMonitor.RequestedDaysAhead(cfg));
+    }
+
+    [Fact]
+    public async Task AnEnabledAgendaCanRequestMoreThanTwoWeeksAndShrinkTheCachedWindow()
+    {
+        var path = Path.Combine(_dir, "config.json");
+        File.WriteAllText(path, """{"pages":[{"id":"agenda","widgets":[{"id":"a","type":"agenda","options":{"days":31}}]}]}""");
+        var config = new ConfigStore(path);
+        var today = DateTime.UtcNow.Date;
+        string Event(string title, int days) =>
+            $"BEGIN:VEVENT\r\nUID:{title}\r\nDTSTART:{today.AddDays(days):yyyyMMdd'T'HHmmss'Z'}\r\nSUMMARY:{title}\r\nEND:VEVENT\r\n";
+        var ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + Event("Soon", 5) + Event("Later", 21) + Event("Too far", 40) + "END:VCALENDAR\r\n";
+        var fail = false;
+        using var monitor = new CalendarMonitor(config, NullLogger<CalendarMonitor>.Instance)
+        {
+            Handler = new FeedHttpTests.Fake(_ => fail ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ics, Encoding.UTF8, "text/calendar") }),
+        };
+        var sources = new List<CalendarSource> { new() { Url = "https://calendar.example/a.ics" } };
+        await monitor.Refresh(sources, CancellationToken.None);
+        Assert.Equal(["Soon", "Later"], monitor.Snapshot().Events.Select(e => e.Title));
+
+        // Reducing the configured window also reduces what reaches the phone if the feed is down.
+        Assert.Null(config.Save("""{"pages":[{"id":"agenda","widgets":[{"id":"a","type":"agenda","options":{"days":7}}]}]}"""));
+        fail = true;
+        await monitor.Refresh(sources, CancellationToken.None);
+        Assert.Equal("Soon", Assert.Single(monitor.Snapshot().Events).Title);
+        Assert.Single(monitor.Snapshot().Errors);
+    }
+
+    [Fact]
+    public async Task AnEventOpensOnTheComputerOnlyWhileAWidgetAllowsIt()
+    {
+        static string Page(bool open) =>
+            $$$"""{"pages":[{"id":"agenda","widgets":[{"id":"a","type":"agenda","options":{"open":{{{(open ? "true" : "false")}}}}}]}]}""";
+        var path = Path.Combine(_dir, "config.json");
+        File.WriteAllText(path, Page(false));
+        var config = new ConfigStore(path);
+        var day = DateTime.UtcNow.Date.AddDays(2);
+        string Event(string title, string url) =>
+            $"BEGIN:VEVENT\r\nUID:{title}\r\nDTSTART:{day:yyyyMMdd'T'HHmmss'Z'}\r\nSUMMARY:{title}\r\n{url}END:VEVENT\r\n";
+        var ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + Event("A page", "URL:https://example.com/a\r\n") + Event("B file", "URL:file:///etc/hosts\r\n")
+            + Event("C none", "") + "END:VCALENDAR\r\n";
+        var opened = new List<string>();
+        using var monitor = new CalendarMonitor(config, NullLogger<CalendarMonitor>.Instance)
+        {
+            Handler = new FeedHttpTests.Fake(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ics, Encoding.UTF8, "text/calendar") }),
+            Opener = uri => opened.Add(uri.AbsoluteUri),
+        };
+        await monitor.Refresh([new CalendarSource { Url = "https://calendar.example/a.ics" }], CancellationToken.None);
+        var ids = monitor.Snapshot().Events.Select(e => e.Id).ToArray();
+        Assert.Equal(3, ids.Distinct().Count());
+        Assert.All(monitor.ForPhone().Events, e => Assert.False(e.CanOpen));
+        Assert.NotNull(monitor.Open(ids[0]));
+
+        // switched on: shown at once, without reading the feeds again
+        Assert.Null(config.Save(Page(true)));
+        Assert.Equal([true, false, false], monitor.ForPhone().Events.Select(e => e.CanOpen));
+        Assert.NotNull(monitor.Open(ids[1]));
+        Assert.NotNull(monitor.Open(ids[2]));
+        Assert.NotNull(monitor.Open("unknown"));
+        Assert.Empty(opened);
+        Assert.Null(monitor.Open(ids[0]));
+        Assert.Equal(["https://example.com/a"], opened);
+    }
+
+    [Fact]
     public async Task ASlowFeedIsCutShortSoTheOtherCalendarsStillRefresh()
     {
         // a feed whose parse outlasts its processing budget (here: it has none) must not hold the loop or the healthy calendar's events

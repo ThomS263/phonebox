@@ -577,6 +577,8 @@ public sealed class BridgeApiTests : IDisposable
 
     [Theory]
     [InlineData("/api/bridge/clipboard", true)]
+    [InlineData("/api/bridge/battery", true)]
+    [InlineData("/api/bridge/battery/x", false)]
     [InlineData("/api/bridge/stream", true)]
     [InlineData("/api/bridge", false)]          // the namespace root and other paths under it are not opened
     [InlineData("/api/bridge/other", false)]

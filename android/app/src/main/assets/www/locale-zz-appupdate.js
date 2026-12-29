@@ -3,6 +3,7 @@
 window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
     "strings": {
+      "s.adv.fromPlay": "updates come from Google Play",
       "status.updateTap": "⬆ {version}: tap to update",
       "appUpdate.downloading": "⬆ Getting the update from the computer…",
       "appUpdate.permission": "Allow PhoneBox to install apps, then tap the update again",
@@ -15,6 +16,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "tr": {
     "strings": {
+      "s.adv.fromPlay": "güncellemeler Google Play’den gelir",
       "status.updateTap": "⬆ {version}: güncellemek için dokunun",
       "appUpdate.downloading": "⬆ Güncelleme bilgisayardan alınıyor…",
       "appUpdate.permission": "PhoneBox’ın uygulama yüklemesine izin verin, sonra güncellemeye yeniden dokunun",
@@ -27,6 +29,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "de": {
     "strings": {
+      "s.adv.fromPlay": "Updates kommen von Google Play",
       "status.updateTap": "⬆ {version}: zum Aktualisieren tippen",
       "appUpdate.downloading": "⬆ Update wird vom Computer geholt…",
       "appUpdate.permission": "Erlaube PhoneBox, Apps zu installieren, und tippe dann erneut auf das Update",
@@ -39,6 +42,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "fr": {
     "strings": {
+      "s.adv.fromPlay": "les mises à jour viennent de Google Play",
       "status.updateTap": "⬆ {version} : touchez pour mettre à jour",
       "appUpdate.downloading": "⬆ Récupération de la mise à jour depuis l’ordinateur…",
       "appUpdate.permission": "Autorisez PhoneBox à installer des applis, puis touchez de nouveau la mise à jour",
@@ -51,6 +55,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "es": {
     "strings": {
+      "s.adv.fromPlay": "las actualizaciones llegan de Google Play",
       "status.updateTap": "⬆ {version}: toca para actualizar",
       "appUpdate.downloading": "⬆ Obteniendo la actualización del ordenador…",
       "appUpdate.permission": "Permite que PhoneBox instale aplicaciones y vuelve a tocar la actualización",
@@ -63,6 +68,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "it": {
     "strings": {
+      "s.adv.fromPlay": "gli aggiornamenti arrivano da Google Play",
       "status.updateTap": "⬆ {version}: tocca per aggiornare",
       "appUpdate.downloading": "⬆ Download dell’aggiornamento dal computer…",
       "appUpdate.permission": "Consenti a PhoneBox di installare app, poi tocca di nuovo l’aggiornamento",
@@ -75,6 +81,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "pt": {
     "strings": {
+      "s.adv.fromPlay": "as atualizações vêm do Google Play",
       "status.updateTap": "⬆ {version}: toque para atualizar",
       "appUpdate.downloading": "⬆ A obter a atualização do computador…",
       "appUpdate.permission": "Permita que o PhoneBox instale apps e toque novamente na atualização",
@@ -87,6 +94,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "pt-BR": {
     "strings": {
+      "s.adv.fromPlay": "as atualizações vêm do Google Play",
       "status.updateTap": "⬆ {version}: toque para atualizar",
       "appUpdate.downloading": "⬆ Baixando a atualização do computador…",
       "appUpdate.permission": "Permita que o PhoneBox instale apps e toque na atualização de novo",
@@ -99,6 +107,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "ro": {
     "strings": {
+      "s.adv.fromPlay": "actualizările vin din Google Play",
       "status.updateTap": "⬆ {version}: atinge pentru actualizare",
       "appUpdate.downloading": "⬆ Se preia actualizarea de la computer…",
       "appUpdate.permission": "Permite PhoneBox să instaleze aplicații, apoi atinge din nou actualizarea",
@@ -111,6 +120,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "nl": {
     "strings": {
+      "s.adv.fromPlay": "updates komen van Google Play",
       "status.updateTap": "⬆ {version}: tik om bij te werken",
       "appUpdate.downloading": "⬆ Update wordt van de computer opgehaald…",
       "appUpdate.permission": "Sta PhoneBox toe apps te installeren en tik daarna opnieuw op de update",
@@ -123,6 +133,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "pl": {
     "strings": {
+      "s.adv.fromPlay": "aktualizacje pochodzą z Google Play",
       "status.updateTap": "⬆ {version}: dotknij, aby zaktualizować",
       "appUpdate.downloading": "⬆ Pobieranie aktualizacji z komputera…",
       "appUpdate.permission": "Zezwól PhoneBox na instalowanie aplikacji, a potem ponownie dotknij aktualizacji",
@@ -135,6 +146,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "ru": {
     "strings": {
+      "s.adv.fromPlay": "обновления приходят из Google Play",
       "status.updateTap": "⬆ {version}: нажмите, чтобы обновить",
       "appUpdate.downloading": "⬆ Получение обновления с компьютера…",
       "appUpdate.permission": "Разрешите PhoneBox устанавливать приложения, затем снова нажмите на обновление",
@@ -147,6 +159,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "el": {
     "strings": {
+      "s.adv.fromPlay": "οι ενημερώσεις έρχονται από το Google Play",
       "status.updateTap": "⬆ {version}: πατήστε για ενημέρωση",
       "appUpdate.downloading": "⬆ Λήψη της ενημέρωσης από τον υπολογιστή…",
       "appUpdate.permission": "Επιτρέψτε στο PhoneBox να εγκαθιστά εφαρμογές και πατήστε ξανά την ενημέρωση",
@@ -159,6 +172,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "vi": {
     "strings": {
+      "s.adv.fromPlay": "bản cập nhật đến từ Google Play",
       "status.updateTap": "⬆ {version}: chạm để cập nhật",
       "appUpdate.downloading": "⬆ Đang lấy bản cập nhật từ máy tính…",
       "appUpdate.permission": "Cho phép PhoneBox cài đặt ứng dụng, rồi chạm lại vào bản cập nhật",
@@ -171,6 +185,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "zh": {
     "strings": {
+      "s.adv.fromPlay": "更新来自 Google Play",
       "status.updateTap": "⬆ {version}：点按即可更新",
       "appUpdate.downloading": "⬆ 正在从电脑获取更新…",
       "appUpdate.permission": "请允许 PhoneBox 安装应用，然后再次点按更新",
@@ -183,6 +198,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "ja": {
     "strings": {
+      "s.adv.fromPlay": "更新は Google Play から届きます",
       "status.updateTap": "⬆ {version}：タップして更新",
       "appUpdate.downloading": "⬆ コンピューターから更新を取得中…",
       "appUpdate.permission": "PhoneBox にアプリのインストールを許可してから、もう一度更新をタップしてください",
@@ -195,6 +211,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "ko": {
     "strings": {
+      "s.adv.fromPlay": "업데이트는 Google Play에서 제공됩니다",
       "status.updateTap": "⬆ {version}: 탭하여 업데이트",
       "appUpdate.downloading": "⬆ 컴퓨터에서 업데이트를 받는 중…",
       "appUpdate.permission": "PhoneBox의 앱 설치를 허용한 뒤 업데이트를 다시 탭하세요",
@@ -207,6 +224,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "id": {
     "strings": {
+      "s.adv.fromPlay": "pembaruan berasal dari Google Play",
       "status.updateTap": "⬆ {version}: ketuk untuk memperbarui",
       "appUpdate.downloading": "⬆ Mengambil pembaruan dari komputer…",
       "appUpdate.permission": "Izinkan PhoneBox memasang aplikasi, lalu ketuk pembaruan lagi",
@@ -219,6 +237,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "th": {
     "strings": {
+      "s.adv.fromPlay": "การอัปเดตมาจาก Google Play",
       "status.updateTap": "⬆ {version}: แตะเพื่ออัปเดต",
       "appUpdate.downloading": "⬆ กำลังรับอัปเดตจากคอมพิวเตอร์…",
       "appUpdate.permission": "อนุญาตให้ PhoneBox ติดตั้งแอป แล้วแตะอัปเดตอีกครั้ง",
@@ -231,6 +250,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "uk": {
     "strings": {
+      "s.adv.fromPlay": "оновлення надходять із Google Play",
       "status.updateTap": "⬆ {version}: торкніться, щоб оновити",
       "appUpdate.downloading": "⬆ Отримання оновлення з комп’ютера…",
       "appUpdate.permission": "Дозвольте PhoneBox встановлювати застосунки, потім знову торкніться оновлення",
@@ -243,6 +263,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "hi": {
     "strings": {
+      "s.adv.fromPlay": "अपडेट Google Play से आते हैं",
       "status.updateTap": "⬆ {version}: अपडेट करने के लिए टैप करें",
       "appUpdate.downloading": "⬆ कंप्यूटर से अपडेट लिया जा रहा है…",
       "appUpdate.permission": "PhoneBox को ऐप इंस्टॉल करने की अनुमति दें, फिर अपडेट पर दोबारा टैप करें",
@@ -255,6 +276,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "cs": {
     "strings": {
+      "s.adv.fromPlay": "aktualizace přicházejí z Google Play",
       "status.updateTap": "⬆ {version}: klepnutím aktualizujete",
       "appUpdate.downloading": "⬆ Stahování aktualizace z počítače…",
       "appUpdate.permission": "Povolte aplikaci PhoneBox instalovat aplikace a pak znovu klepněte na aktualizaci",
@@ -267,6 +289,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "ar": {
     "strings": {
+      "s.adv.fromPlay": "تأتي التحديثات من Google Play",
       "status.updateTap": "⬆ {version}: اضغط للتحديث",
       "appUpdate.downloading": "⬆ جارٍ جلب التحديث من الكمبيوتر…",
       "appUpdate.permission": "اسمح لـ PhoneBox بتثبيت التطبيقات، ثم اضغط على التحديث مرة أخرى",
@@ -279,6 +302,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "zh-Hant": {
     "strings": {
+      "s.adv.fromPlay": "更新來自 Google Play",
       "status.updateTap": "⬆ {version}：輕觸即可更新",
       "appUpdate.downloading": "⬆ 正在從電腦取得更新…",
       "appUpdate.permission": "請允許 PhoneBox 安裝應用程式，然後再次輕觸更新",
@@ -291,6 +315,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "fa": {
     "strings": {
+      "s.adv.fromPlay": "به‌روزرسانی‌ها از Google Play می‌آیند",
       "status.updateTap": "⬆ {version}: برای به‌روزرسانی بزنید",
       "appUpdate.downloading": "⬆ در حال دریافت به‌روزرسانی از رایانه…",
       "appUpdate.permission": "اجازه نصب برنامه را به PhoneBox بدهید و دوباره روی به‌روزرسانی بزنید",

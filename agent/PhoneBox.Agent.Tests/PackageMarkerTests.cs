@@ -57,6 +57,13 @@ public class PackageMarkerTests : IDisposable
         Assert.Equal(PackageMarker.Unknown, ReadWith(new string('a', 10_000_000)));
 
     [Fact]
+    public void ANameFollowedByLongPaddingAndJunkIsUnknown()
+    {
+        Assert.Equal(PackageMarker.Unknown, ReadWith("   apt" + new string(' ', 80) + "junk\n"));
+        Assert.Equal(PackageMarker.Unknown, ReadWith("apt" + new string(' ', 80) + "\n"));
+    }
+
+    [Fact]
     public void AByteOrderMarkIsNotPartOfTheName()
     {
         File.WriteAllBytes(Path.Combine(_root, PackageMarker.FileName), [0xEF, 0xBB, 0xBF, (byte)'a', (byte)'p', (byte)'t']);
@@ -75,4 +82,54 @@ public class PackageMarkerTests : IDisposable
 
     [Fact]
     public void TheTestAgentIsNotPackaged() => Assert.Null(PackageMarker.ManagedBy);
+
+    [Fact]
+    public void APackagedAgentSkipsInstallOldCleanupButCleansOldDownloads()
+    {
+        var installDir = Path.Combine(_root, "install");
+        var downloadsDir = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(installDir);
+        Directory.CreateDirectory(downloadsDir);
+
+        var current = Path.Combine(installDir, "PhoneBoxAgent.exe");
+        var oldCopy = current + ".old";
+        var orphanOld = Path.Combine(installDir, "missing.dll.old");
+        File.WriteAllText(current, "new");
+        File.WriteAllText(oldCopy, "prev");
+        File.WriteAllText(orphanOld, "orphan");
+
+        var staleDownload = Path.Combine(downloadsDir, "PhoneBox-old.apk");
+        var boundaryDownload = Path.Combine(downloadsDir, "PhoneBox-boundary.apk");
+        var freshDownload = Path.Combine(downloadsDir, "PhoneBox-fresh.apk");
+        var staleSubDir = Path.Combine(downloadsDir, "extracted-old");
+        Directory.CreateDirectory(staleSubDir);
+        File.WriteAllText(Path.Combine(staleSubDir, "nested.txt"), "old");
+        File.WriteAllText(staleDownload, "old");
+        File.WriteAllText(boundaryDownload, "boundary");
+        File.WriteAllText(freshDownload, "fresh");
+        var now = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(staleDownload, now.AddDays(-8));
+        File.SetLastWriteTimeUtc(boundaryDownload, now.AddDays(-7));
+        File.SetLastWriteTimeUtc(freshDownload, now.AddDays(-1));
+        Directory.SetLastWriteTimeUtc(staleSubDir, now.AddDays(-8));
+
+        var restored = UpdateService.CleanupOldFiles(installDir, downloadsDir, managedBy: "apt", nowUtc: now);
+
+        Assert.Empty(restored);
+        Assert.True(File.Exists(oldCopy));
+        Assert.True(File.Exists(orphanOld));
+        Assert.False(File.Exists(staleDownload));
+        Assert.False(Directory.Exists(staleSubDir));
+        Assert.True(File.Exists(boundaryDownload));
+        Assert.True(File.Exists(freshDownload));
+
+        // unpackaged agents still tidy .old copies and restore missing ones
+        var unpackagedRestored = UpdateService.CleanupOldFiles(installDir, downloadsDir, managedBy: null, nowUtc: now);
+        Assert.Equal([Path.Combine(installDir, "missing.dll")], unpackagedRestored);
+        Assert.False(File.Exists(oldCopy));
+        Assert.False(File.Exists(orphanOld));
+        Assert.True(File.Exists(Path.Combine(installDir, "missing.dll")));
+        Assert.True(File.Exists(boundaryDownload));
+        Assert.True(File.Exists(freshDownload));
+    }
 }

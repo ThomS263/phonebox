@@ -244,9 +244,8 @@
       // like MqttActions.ForPhone: the actions an MQTT widget on an enabled page lists with its control option on, without
       // their topics, payloads, QoS or retain flags
       mqttActions: mqttActionsFor(c),
-      // bridge: the agent says whether this computer has a phone bridge (macOS) and whether its switch is on; the demo has
-      // none, so only a config that sets it carries it (see bridge-overview.spec.js)
-      ...(c.bridge ? { bridge: { clipboard: !!c.bridge.clipboard, supported: c.bridge.supported === true } } : {}),
+      // Only a demo config that sets bridge capabilities advertises them (see bridge-overview.spec.js).
+      ...(c.bridge ? { bridge: { clipboard: !!c.bridge.clipboard, supported: c.bridge.supported === true, battery: c.bridge.battery === true } } : {}),
       // like AgentConfig.ToPublic: the WorkBuddy switches as booleans, so the phone can follow them (the paths and
       // timeouts stay with the agent). showProgress is the switch the sessions widget's light sits behind.
       ...(c.workBuddy ? { workBuddy: { phoneApprovals: !!c.workBuddy.phoneApprovals, sessions: !!c.workBuddy.sessions,
@@ -518,15 +517,19 @@
   // made-up calendar around the current time: one meeting is on now
   function calendar() {
     const day = new Date(new Date().toDateString()).getTime(), H = 3600e3, M = 60e3, t = now();
-    const ev = (title, start, mins, cal, color, location, allDay = false) => ({ title, start, end: start + mins * M, allDay, location, calendar: cal, color });
+    // an opaque id per event, so the open endpoint can refuse an unknown one; from the title alone, as some of these
+    // events start relative to now
+    const evId = (title) => { let hsh = 5381; for (const ch of title) hsh = ((hsh << 5) + hsh + ch.codePointAt(0)) >>> 0; return 'e' + hsh.toString(16); };
+    // the work calendar is published, so its events carry their own page; a personal export has none
+    const ev = (title, start, mins, cal, color, location, allDay = false, url = null) => ({ title, start, end: start + mins * M, allDay, location, calendar: cal, color, id: evId(title), url });
     const work = '#60a5fa', home = '#34d399';
     const utcDay = (n) => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n); };
     return { updated: t - 4 * M, errors: [], events: [
-      ev('Design review', t - 20 * M, 45, 'Work', work, 'Room 4'),
-      ev('1:1 with Sam', t + 90 * M, 30, 'Work', work, null),
+      ev('Design review', t - 20 * M, 45, 'Work', work, 'Room 4', false, 'https://work.example/events/design-review'),
+      ev('1:1 with Sam', t + 90 * M, 30, 'Work', work, null, false, 'https://work.example/events/1-1-with-sam'),
       ev('Gym', day + 18.5 * H, 60, 'Personal', home, null),
-      ev('Release day', utcDay(1), 24 * 60, 'Work', work, null, true), // all-day: UTC midnight of the date, as the agent sends it
-      ev('Sprint planning', day + 33.5 * H, 60, 'Work', work, 'Big room'),
+      ev('Release day', utcDay(1), 24 * 60, 'Work', work, null, true, 'https://work.example/events/release-day'),
+      ev('Sprint planning', day + 33.5 * H, 60, 'Work', work, 'Big room', false, 'https://work.example/events/sprint-planning'),
       ev('Lunch with Alex', day + 36 * H, 60, 'Personal', home, 'Noodle bar'),
       ev('Dentist', day + 2 * 24 * H + 10 * H, 45, 'Personal', home, null),
     ].sort((a, b) => a.start - b.start) };
@@ -729,7 +732,7 @@
       { id: 'browser', name: 'Browser', pid: 102, deviceId: 'speaker', volume: 30, muted: false, peak: .25 },
     ] },
     media: [
-      { id: 'spotify', name: 'Spotify', title: 'Midnight Circuit', playing: true, position: 61000, duration: 214000, canSeek: true, canShuffle: true, canRepeat: true, shuffle: false, repeat: 'None' },
+      { id: 'spotify', name: 'Spotify', title: 'Midnight Circuit', artworkId: '11223344556677889900aabbccddeeff', playing: true, position: 61000, duration: 214000, canSeek: true, canShuffle: true, canRepeat: true, shuffle: false, repeat: 'None' },
       { id: 'browser', name: 'Browser', title: 'Engineering session', playing: false, position: 10000, duration: 600000, canSeek: true, canShuffle: false, canRepeat: false, shuffle: false, repeat: 'None' },
     ],
     monitors: [{ id: 'display', name: 'Desk display', brightness: 60, width: 2560, height: 1440, hz: 144 }],
@@ -1294,7 +1297,19 @@
           { tool: 'Bash', detail: 'npm', at: n - 20e3, running: true },
         ] });
     }
-    if (path === '/api/calendar') return json(calendar());
+    if (path === '/api/calendar') {
+      const c = await config();
+      // per-event canOpen, as the agent computes it: the event carries an http(s) address and the widget's option
+      // is on; the addresses themselves stay here, like the agent's
+      const openOpt = shownWidgets(c).some((w) => ['agenda', 'nextup'].includes(w.type) && w.options?.open === true);
+      const cal = calendar();
+      return json({ ...cal, events: cal.events.map(({ url, ...e }) => ({ ...e, canOpen: openOpt && /^https?:\/\//i.test(url || '') })) });
+    }
+    if (path === '/api/calendar/open' && method === 'POST') {
+      const id = q.get('id') || '';
+      const okId = calendar().events.some((e) => e.id === id);
+      return okId ? json({ ok: true }) : json({ error: 'That event is no longer in the list' }, 400);
+    }
     if (path === '/api/docker') return json({ ...docker(), control: allows(await config(), (t) => t === 'docker') });
     // the MQTT widget: the state, the time of the last message and a kind of error, as the agent answers (never the broker or a topic)
     if (path === '/api/mqtt/status') { const c = await config(); return json(c.mqtt?.enabled === false ? { state: 'off', lastMessageAt: null, errorKind: null } : { state: 'connected', lastMessageAt: now() - 4000, errorKind: null }); }
@@ -1748,7 +1763,7 @@
         ...(on ? { version: '9.1.2', nodes: [node('pve1', 24, 38.4, 64, 2160000), node('pve2', 9, 11.2, 32, 777600)], guests: machines, guestCount: 7, guestsRunning: 5,
           storages: [{ name: 'backup', node: null, shared: true, used: 5.1 * TB, size: 8 * TB }, { name: 'local', node: 'pve1', shared: false, used: 212 * GB, size: 960 * GB },
             { name: 'local', node: 'pve2', shared: false, used: 96 * GB, size: 480 * GB }],
-          totals: { cpu: 24, cpuNode: 'pve1', mem: 49.6 * 2 ** 30, memTotal: 96 * 2 ** 30, used: 5.1 * TB + 308 * GB, size: 8 * TB + 1440 * GB, nodes: 2, storages: 3 } } : {}) });
+          totals: { cpu: 24, cpuNode: 'pve1', mem: 49.6 * 2 ** 30, memTotal: 96 * 2 ** 30, used: 5.1 * TB + 308 * GB, size: 8 * TB + 1440 * GB, nodes: 2, storages: 3, nodesUp: 2, cpus: 16 } } : {}) });
       return json({ enabled: on, at: t, servers: (k.servers || []).slice(0, 4).map((s, i) => s.type === 'unraid' ? unraid(s) : s.type === 'proxmox' ? proxmox(s) : !on ? { name: String(s.name || '').trim() || 'TrueNAS', type: 'truenas', state: 'off', errorKind: null, updated: null, info: null, pools: null, boot: null, live: null } : {
         name: String(s.name || '').trim() || 'TrueNAS', type: 'truenas', state: 'connected', errorKind: null, updated: t - 20000,
         info: { hostname: i ? 'backup' : 'nas', version: '25.04.2.6', uptimeSec: 1714065 - i * 86400, uptimeAt: t - 20000, model: 'AMD Ryzen 7 5700G with Radeon Graphics', cores: 16, load: [0.57, 0.7, 0.7] },

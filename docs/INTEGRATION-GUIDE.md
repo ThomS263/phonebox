@@ -175,7 +175,7 @@ proposes targets; it does not consolidate anything.
 
 - **Home:** the **Metric tile** (`stat`, with `gauge` and `chart` on the same metric ids), fed by `SystemMonitor.cs`,
   `Gpus.cs` (nvidia-smi, LibreHardwareMonitor, the OS), `NvidiaDemand.cs`, `Unix/UnixSystem.cs`, `Unix/AppleSmc.cs`.
-  Device batteries: `BatteryMonitor*.cs` (Corsair, Razer, Sonix, Vgn) behind `batteries`.
+  Device batteries: `BatteryMonitor*.cs` (Corsair, Razer, Sonix, Vgn, SteelSeries) behind `batteries`.
 - **Fragmented:** `stat` offers 13 metrics and `chart` 13 series with different ids (`net` against `down`/`up`);
   `gauge` is `stat` as a ring; `meters`, `gpu` and `topprocs` overlap with them. Battery: `battery` (phone),
   `chargecare` (phone, with a band), `batteries` (devices), in two categories (Personal and Computer), with a Device

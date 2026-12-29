@@ -907,6 +907,35 @@ public class ConfigTests
         }
     }
 
+    // discussion 2703: thick sliders are off by default, and the switch survives a save and reaches the phone
+    [Fact]
+    public void ThickSlidersDefaultsOff_IsSavedAndIsPublic()
+    {
+        Assert.False(Load("{}").Display.ThickSliders);
+        Assert.False(Load("""{ "display": { "thickSliders": "yes" } }""").Display.ThickSliders);
+        var path = Path.Combine(Path.GetTempPath(), "pb-thick-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, "{}");
+            Assert.Null(new ConfigStore(path).Save("""{ "display": { "thickSliders": true } }"""));
+            var again = new ConfigStore(path).Get();
+            Assert.True(again.Display.ThickSliders);
+            Assert.True(JsonSerializer.SerializeToElement(again.ToPublic(), ConfigStore.WriteOpts).GetProperty("display").GetProperty("thickSliders").GetBoolean());
+        }
+        finally { File.Delete(path); }
+    }
+
+    // a switch that only the page knows looks fine in the demo, but the agent drops it when it saves
+    [Fact]
+    public void EveryDisplaySettingOnThePageIsKnownToTheAgent()
+    {
+        using var page = new StreamReader(AppPaths.Resource("settings.html")!);
+        var bound = System.Text.RegularExpressions.Regex.Matches(page.ReadToEnd(), "data-bind=\"display\\.(\\w+)").Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.True(bound.Count > 50);
+        var known = typeof(DisplayConfig).GetProperties().Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name)).ToHashSet();
+        Assert.Empty(bound.Where(k => !known.Contains(k)));
+    }
+
     // #1940: page edges in the cutout strip stay off by default and reach the phone through ToPublic
     [Fact]
     public void PageEdgesCutoutDefaultsOffAndIsPublic()

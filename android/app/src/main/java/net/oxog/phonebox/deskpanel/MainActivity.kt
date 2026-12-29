@@ -40,6 +40,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -453,6 +454,7 @@ class MainActivity : Activity(), SensorEventListener {
                 val now = standbyPluggedFrom(intent)
                 if (now == standbyPlugged) return
                 standbyPlugged = now
+                BridgeBatteryJob.refresh(this@MainActivity)
                 Log.i("PhoneBox", "power standby: USB charge -> $now")
                 standbyHandler.removeCallbacks(standbyTick)
                 standbyHandler.post(standbyTick)     // an edge is worth an immediate look, either way round
@@ -678,6 +680,7 @@ class MainActivity : Activity(), SensorEventListener {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleBackGesture()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         decideGraphics() // before the WebView is made: it is drawn in software from its first frame
         link = AgentLink(this) { standbyHandler.post { updateStandbyMode() } }
@@ -1270,6 +1273,17 @@ class MainActivity : Activity(), SensorEventListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display?.rotation ?: Surface.ROTATION_0
         else @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
 
+    /**
+     * Android 16 no longer calls [onBackPressed] in an app that targets it: Back would leave the panel. It asks this
+     * callback instead. Android 13 to 15 ignore the callback unless the manifest opts in, and still call [onBackPressed].
+     */
+    private fun handleBackGesture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            @Suppress("DEPRECATION") onBackPressed()
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (dismissFullscreenView()) return
@@ -1464,6 +1478,7 @@ class MainActivity : Activity(), SensorEventListener {
         startChecks()
         link.trackpadSocket.resume()
         ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
+        BridgeBatteryJob.restore(applicationContext)
         if (!hasWeb) return
         resumed = true
         panelInFront = true
@@ -2205,7 +2220,7 @@ class MainActivity : Activity(), SensorEventListener {
             runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
         }
 
-        /** The panel's overview button on Windows, Linux or offline: opens only the phone's own music setting. */
+        /** On Windows, Linux or offline, leave out the Mac-only clipboard and notifications controls. */
         @JavascriptInterface
         fun openPhoneMedia(key: String) {
             if (!ok(key)) return
@@ -2213,6 +2228,15 @@ class MainActivity : Activity(), SensorEventListener {
                 startActivity(Intent(this@MainActivity, BridgeActivity::class.java)
                     .putExtra(BridgeActivity.EXTRA_MEDIA_ONLY, true))
             }
+        }
+
+        private fun launchPanelLink(intent: Intent): Boolean {
+            runOnUiThread {
+                try { startActivity(intent) }
+                catch (_: android.content.ActivityNotFoundException) { }
+                catch (_: SecurityException) { } // Screen pinning can prevent leaving the panel.
+            }
+            return true
         }
 
         /**
@@ -2225,11 +2249,15 @@ class MainActivity : Activity(), SensorEventListener {
             if (!ok(key) || number <= 0 || !gitHubRepo.matches(repo) || repo.endsWith("/.") || repo.endsWith("/..")) return false
             val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$repo/pull/$number"))
                 .addCategory(Intent.CATEGORY_BROWSABLE)
-            runOnUiThread {
-                // with screen pinning on, Android itself refuses to leave the panel; nothing to open is no error either
-                try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { }
-            }
-            return true
+            return launchPanelLink(intent)
+        }
+
+        @JavascriptInterface
+        fun openYouTubeVideo(key: String, videoId: String): Boolean {
+            if (!ok(key) || !Regex("[A-Za-z0-9_-]{11}").matches(videoId)) return false
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$videoId"))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            return launchPanelLink(intent)
         }
 
         @JavascriptInterface
@@ -2240,10 +2268,7 @@ class MainActivity : Activity(), SensorEventListener {
             if (port != null && port !in 1..65535) return false
             val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://$host/$repo/pull/$number"))
                 .addCategory(Intent.CATEGORY_BROWSABLE)
-            runOnUiThread {
-                try { startActivity(intent) } catch (_: android.content.ActivityNotFoundException) { }
-            }
-            return true
+            return launchPanelLink(intent)
         }
 
         /**
@@ -2641,6 +2666,10 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun updateApp(key: String) { if (ok(key)) runOnUiThread { if (!destroyed) appUpdateLazy.value.start() } }
+
+        /** Google Play updates this app: the panel leaves out its notice about a newer app. */
+        @JavascriptInterface
+        fun fromPlay(key: String): Boolean = ok(key) && BuildConfig.FROM_PLAY
     }
 
     companion object {

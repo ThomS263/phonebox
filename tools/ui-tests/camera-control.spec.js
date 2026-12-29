@@ -180,8 +180,22 @@ test('two fingers spread zoom the picture, and Fit puts it back', async ({ page 
   await expect(fit).toBeHidden();
 });
 
+// keeps performance.now() and requestAnimationFrame timestamps 16 ms apart per real frame so runner load cannot space flick samples >= 100 ms apart
+async function steadyClock(page) {
+  await page.evaluate(() => {
+    const realRaf = window.requestAnimationFrame.bind(window);
+    let now = performance.now(), lastReal = -1;
+    performance.now = () => now;
+    window.requestAnimationFrame = (cb) => realRaf((realAt) => {
+      if (realAt !== lastReal) { lastReal = realAt; now += 16; }
+      cb(now);
+    });
+  });
+}
+
 test('two fingers moving together scroll the computer\'s page smoothly, and keep going after a flick', async ({ page }) => {
   const view = await control(page);
+  await steadyClock(page);
   const steps = [['pointerdown', 1, 300, 80], ['pointerdown', 2, 400, 80]];
   for (let y = 90; y <= 200; y += 10) steps.push(['pointermove', 1, 300, y], ['pointermove', 2, 400, y]);
   steps.push(['pointerup', 1, 300, 200]);
@@ -264,6 +278,69 @@ test('after a tap or a key that moves the cursor, what was typed before is not c
   await keyboard(view, '  threea');
   await expect(field).toHaveValue('  ');
   await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=one', 'text=two', 'key=left', 'text=three', 'key=a&mods=ctrl']);
+});
+
+test('long typed input is split into ordered chunks that fit the agent and query limits', async ({ page }) => {
+  const view = await control(page);
+  await view.getByRole('button', { name: 'Keyboard' }).click();
+  const longText = 'a'.repeat(1200);
+  await keyboard(view, '  ' + longText);
+  await expect.poll(() => page.evaluate(() => (window.__typed || []).length)).toBe(3);
+  const sent = await page.evaluate(() => window.__typed);
+  expect(sent.every((q) => q.startsWith('text=') && q.length - 5 <= 500)).toBe(true);
+  expect(sent.map((q) => q.slice(5)).join('')).toBe(longText);
+
+  await page.evaluate(() => { window.__typed.length = 0; });
+  const emojis = '\u{1F600}'.repeat(250);
+  await keyboard(view, '  ' + emojis);
+  await expect.poll(() => page.evaluate(() => (window.__typed || []).length)).toBeGreaterThan(1);
+  const emojiSent = await page.evaluate(() => window.__typed);
+  expect(emojiSent.every((q) => encodeURIComponent(q.slice(5)).length <= 2000)).toBe(true);
+  expect(emojiSent.map((q) => q.slice(5)).join('')).toBe(emojis);
+
+  // trailing control characters discarded by Dictation.Raw() do not emit an empty chunk that would drop follow-up typing
+  await page.evaluate(() => { window.__typed.length = 0; });
+  await keyboard(view, '  ' + 'a'.repeat(500) + '\t');
+  await keyboard(view, '  b');
+  await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=' + 'a'.repeat(500), 'text=b']);
+});
+
+test('pasting resets the keyboard baseline immediately without wiping text typed while the paste runs', async ({ page }) => {
+  const view = await control(page);
+  await view.getByRole('button', { name: 'Keyboard' }).click();
+  const field = view.locator('textarea.cam-type');
+  await keyboard(view, '  hello');
+  await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=hello']);
+
+  // hold bridge.clipboardText as a deferred promise so we can type while the clipboard read is still pending
+  await page.evaluate(() => {
+    window.Android.clipboardText = () => new Promise((resolve) => { window.__resolveClipboard = resolve; });
+  });
+  await view.getByRole('button', { name: 'Clipboard' }).click();
+  await view.getByRole('button', { name: 'Paste on the computer' }).click();
+  // baseline is cleared right away, before the clipboard read finishes
+  await expect(field).toHaveValue('  ');
+  await expect.poll(() => page.evaluate(() => typeof window.__resolveClipboard)).toBe('function');
+
+  // typing while the clipboard read is pending stays in the field and is sent once the paste completes
+  await keyboard(view, '  after');
+  await page.evaluate(() => window.__resolveClipboard('from the phone'));
+  await expect.poll(() => page.evaluate(() => window.__pasted)).toEqual([{ path: '/api/dictate/clipboard?widget=cams%2Fcam', text: 'from the phone' }]);
+  await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=hello', 'text=after']);
+  await expect(field).toHaveValue('  after');
+});
+
+test('explicit key buttons still run after a queued text edit fails', async ({ page }) => {
+  const view = await control(page);
+  await view.getByRole('button', { name: 'Keyboard' }).click();
+  await holdTyping(page);
+  await keyboard(view, '  a');
+  await keyboard(view, '  ab');
+  await view.locator('.cam-keys').getByRole('button', { name: 'Esc' }).click();
+  await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=a']);
+  await answerTyping(page, true);
+  // the dependent diff edit ('b') was dropped, but the explicit Esc button still ran
+  await expect.poll(() => page.evaluate(() => window.__typed)).toEqual(['text=a', 'key=esc']);
 });
 
 test('without the app, a click waits for the move before it while the socket is still down', async ({ page }) => {
@@ -369,8 +446,56 @@ test('the joystick, its held button and a scroll all end when the display change
   expect(await sent(page)).toEqual([]);
 });
 
+test('two fingers moving sideways in parallel scroll horizontally instead of zooming', async ({ page }) => {
+  const view = await control(page);
+  const steps = [['pointerdown', 1, 300, 150], ['pointerdown', 2, 400, 150]];
+  for (let dx = 10; dx <= 80; dx += 10) steps.push(['pointermove', 1, 300 + dx, 150], ['pointermove', 2, 400 + dx, 150]);
+  steps.push(['pointerup', 1, 380, 150], ['pointerup', 2, 480, 150]);
+  await touch(view, steps);
+  const scale = await view.locator('img.cam-img').first().evaluate((i) => new DOMMatrix(getComputedStyle(i).transform).a);
+  expect(scale).toBe(1);
+  expect((await sent(page)).filter((t) => t === 'hscroll').length).toBeGreaterThan(0);
+
+  // if a third finger replaces one of the original pair before moving, parallel motion still scrolls instead of zooming
+  await page.evaluate(() => { window.__pad.length = 0; });
+  const swapSteps = [
+    ['pointerdown', 1, 300, 150],
+    ['pointerdown', 2, 400, 150],
+    ['pointerdown', 3, 500, 150],
+    ['pointerup', 2, 400, 150],
+  ];
+  for (let dy = 10; dy <= 80; dy += 10) swapSteps.push(['pointermove', 1, 300, 150 + dy], ['pointermove', 3, 500, 150 + dy]);
+  swapSteps.push(['pointerup', 1, 300, 230], ['pointerup', 3, 500, 230]);
+  await touch(view, swapSteps);
+  const scaleAfterSwap = await view.locator('img.cam-img').first().evaluate((i) => new DOMMatrix(getComputedStyle(i).transform).a);
+  expect(scaleAfterSwap).toBe(1);
+  expect((await sent(page)).filter((t) => t === 'scroll').length).toBeGreaterThan(0);
+});
+
+test('a second finger on a joystick button neither re-presses nor releases the first finger\'s hold', async ({ page }) => {
+  const view = await control(page);
+  await view.getByRole('button', { name: 'Joystick' }).click();
+  const leftBtn = view.locator('.cam-pad-btn').first();
+  const sendPad = (type, pointerId) => leftBtn.evaluate((el, [type, pointerId]) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  }, [type, pointerId]);
+
+  await sendPad('pointerdown', 1);
+  await sendPad('pointerdown', 2);
+  await sendPad('pointerup', 2);
+  await sendPad('pointercancel', 2);
+  expect(await sent(page)).toEqual(['mousedown']);
+  await expect(leftBtn).toHaveClass(/on/);
+
+  await sendPad('pointerup', 1);
+  expect(await sent(page)).toEqual(['mousedown', 'mouseup']);
+  await expect(leftBtn).not.toHaveClass(/on/);
+});
+
 test('a scroll the phone takes away does not keep turning', async ({ page }) => {
   const view = await control(page);
+  await steadyClock(page);
   const steps = [['pointerdown', 1, 300, 80], ['pointerdown', 2, 400, 80]];
   for (let y = 90; y <= 200; y += 10) steps.push(['pointermove', 1, 300, y], ['pointermove', 2, 400, y]);
   steps.push(['pointercancel', 1, 300, 200], ['pointercancel', 2, 400, 200]);
@@ -423,4 +548,102 @@ test('the iOS app never asks for the video, which its bridge could not hand over
   expect(await page.evaluate(() => window.__sources)).toBe(0);
   await touch(view, [['pointerdown', 1, 390, 150], ['pointerup', 1, 390, 150]]);
   expect((await page.evaluate(() => window.__pad)).at(-1).type).toBe('click');
+});
+
+test('browser screen video pauses reading when its queue hits the byte cap and resumes on updateend', async ({ page }) => {
+  await page.goto('/panel/');
+  const result = await page.evaluate(async () => {
+    const realMS = window.MediaSource;
+    const realFetch = window.fetch;
+    const realCreateURL = URL.createObjectURL;
+    const realRevokeURL = URL.revokeObjectURL;
+    let sb = null;
+    const appended = [];
+    class FakeSourceBuffer extends EventTarget {
+      constructor() { super(); this.updating = false; }
+      appendBuffer(buf) {
+        this.updating = true;
+        appended.push(buf.length);
+      }
+      finishOne() {
+        this.updating = false;
+        this.dispatchEvent(new Event('updateend'));
+      }
+    }
+    let sourceOpenDone = null;
+    class FakeMediaSource extends EventTarget {
+      static isTypeSupported() { return true; }
+      constructor() {
+        super();
+        this._openHandlers = [];
+        setTimeout(() => {
+          const ev = new Event('sourceopen');
+          sourceOpenDone = Promise.all(this._openHandlers.map((fn) => fn(ev)));
+        }, 0);
+      }
+      addEventListener(type, fn, opts) {
+        if (type === 'sourceopen') this._openHandlers.push(fn);
+        else super.addEventListener(type, fn, opts);
+      }
+      addSourceBuffer() { sb = new FakeSourceBuffer(); return sb; }
+    }
+    window.MediaSource = FakeMediaSource;
+    URL.createObjectURL = () => 'blob:fake-screen-video';
+    URL.revokeObjectURL = () => {};
+
+    // init chunk with an avcC box header (avc1.42e01e) and trailing byte for codecOf()'s i + 8 < length check
+    const init = new Uint8Array([0, 0, 0, 13, 0x61, 0x76, 0x63, 0x43, 1, 0x42, 0xe0, 0x1e, 0]);
+    let pulls = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        pulls++;
+        if (pulls === 1) controller.enqueue(init);
+        else if (pulls <= 50) controller.enqueue(new Uint8Array(64));
+        else controller.close();
+      },
+    }, new CountQueuingStrategy({ highWaterMark: 0 }));
+    window.fetch = async () => ({ ok: true, status: 200, body: stream });
+
+    try {
+      const { screenVideo } = await import('/panel/widgets/screen-video.js');
+      const video = document.createElement('video');
+      video.play = () => Promise.resolve();
+      let ended = false;
+      const ctl = screenVideo('/api/screen-video', {}, video, {
+        onLive() {},
+        onEnd() { ended = true; },
+        maxQueueBytes: 128,
+      });
+      await new Promise((r) => setTimeout(r, 60));
+      const pullsWhileBlocked = pulls;
+      const appendedWhileBlocked = appended.length;
+
+      // draining buffered updates brings queuedBytes below maxQueueBytes and resumes reading
+      sb.finishOne();
+      sb.finishOne();
+      await new Promise((r) => setTimeout(r, 60));
+      const pullsAfterDrain = pulls;
+
+      // stopping while paused releases the wait and settles the sourceopen read loop
+      let loopSettled = false;
+      ctl.stop();
+      await Promise.race([
+        sourceOpenDone.then(() => { loopSettled = true; }),
+        new Promise((r) => setTimeout(r, 200)),
+      ]);
+      return { pullsWhileBlocked, appendedWhileBlocked, pullsAfterDrain, ended, loopSettled };
+    } finally {
+      window.MediaSource = realMS;
+      window.fetch = realFetch;
+      URL.createObjectURL = realCreateURL;
+      URL.revokeObjectURL = realRevokeURL;
+    }
+  });
+  expect(result.appendedWhileBlocked).toBe(1);
+  // 1 init chunk appended + 2 queued chunks (128 bytes) before reader.read() pauses
+  expect(result.pullsWhileBlocked).toBe(3);
+  expect(result.pullsAfterDrain).toBeGreaterThan(result.pullsWhileBlocked);
+  expect(result.pullsAfterDrain).toBeLessThan(50);
+  expect(result.ended).toBe(true);
+  expect(result.loopSettled).toBe(true);
 });

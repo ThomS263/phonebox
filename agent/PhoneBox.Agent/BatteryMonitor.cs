@@ -20,6 +20,7 @@ public sealed record DeviceBattery(string Name, int Level, string Kind, bool? Ch
 ///    when turned on in Settings, Corsair and Logitech ones.
 ///  - Windows: SONiX wireless keyboards on their 2.4 GHz dongle (AULA, AJAZZ), when turned on in Settings.
 ///  - Windows: VGN wireless mice on their 2.4 GHz dongle, when turned on in Settings.
+///  - Windows: SteelSeries devices from SteelSeries GG's local API, when turned on in Settings.
 ///  - Linux: UPower (BlueZ devices, Logitech receivers, the laptop battery).
 ///  - macOS: ioreg (Magic Mouse / Keyboard / Trackpad) and system_profiler (AirPods and other headphones).
 /// Read every 20 seconds (a minute on macOS, where system_profiler is slow), only while a phone shows the widget.
@@ -48,6 +49,9 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
     private Task? _sonixTask;
     private Task? _vgnTask;
     private Task? _logitechTask;
+    private IReadOnlyList<DeviceBattery> _steelSeriesDevices = [];
+    private Task? _steelSeriesTask;
+    private HttpClient? _steelSeriesHttp;
 #endif
     private long _lastRequest = NoRequest;
     private long? _readAt;
@@ -216,7 +220,8 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                             if (enabled)
                             {
                                 _logitechDevices = logitech;
-                                _logitechKept = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64);
+                                _logitechKept = LogitechKeepRecent(logitech, _logitechSeen, Environment.TickCount64,
+                                    d => LogitechPlugged(d, LogitechInterfaces.Keys));
                             }
                             else { _logitechSeen.Clear(); _logitechDevices = _logitechKept = []; }
                             PublishWindowsDevices();
@@ -248,8 +253,36 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
                         }
                     }, ct);
                 }
+
+                if (!SteelSeriesEnabled)
+                {
+                    lock (_publishLock)
+                    {
+                        _steelSeriesDevices = [];
+                        PublishWindowsDevices();
+                    }
+                }
+                else if (_steelSeriesTask is null || _steelSeriesTask.IsCompleted)
+                {
+                    _steelSeriesTask = Task.Run(async () =>
+                    {
+                        List<DeviceBattery> found = [];
+                        try
+                        {
+                            _steelSeriesHttp ??= NewSteelSeriesClient(QuotaMonitor.NewLoopbackTlsHandler());
+                            found = await ReadSteelSeries(SteelSeriesCoreProps, _steelSeriesHttp, () => SteelSeriesEnabled, ct);
+                        }
+                        catch (Exception ex) { log.LogDebug("batteries (steelseries): {Msg}", ex.Message); } // GG isn't running
+                        lock (_publishLock)
+                        {
+                            // turned off while GG was asked: nothing of it is shown
+                            _steelSeriesDevices = SteelSeriesEnabled ? found : [];
+                            PublishWindowsDevices();
+                        }
+                    }, ct);
+                }
                 if (bluetooth.IsCompletedSuccessfully)
-                    TrackFirstScan(_razerTask, _sonixTask, _vgnTask, _logitechTask, _corsairTask);
+                    TrackFirstScan(_razerTask, _sonixTask, _vgnTask, _logitechTask, _corsairTask, _steelSeriesTask);
 #else
                 if (OperatingSystem.IsLinux() && (_linuxTask == null || _linuxTask.IsCompleted))
                 {
@@ -296,20 +329,21 @@ public sealed partial class BatteryMonitor(ILogger<BatteryMonitor> log, ConfigSt
         => list.OrderBy(d => d.Kind == "laptop" ? 1 : 0).ThenBy(d => d.Name).ToList();
 
     // The list and rules prefer one reading per model when a cable and receiver both answer.
-    // A gauge needs the selected source even when a different reading wins that merge.
+    // A gauge needs the selected source even when a different reading wins that merge. A device that sleeps stays in
+    // both, so that a gauge can be set to it (#2712).
     internal static (List<DeviceBattery> List, List<DeviceBattery> Individual) WindowsBatteryViews(
         IReadOnlyList<DeviceBattery> bluetooth, IEnumerable<DeviceBattery> usb, IReadOnlyList<DeviceBattery> kept)
     {
         var current = usb.ToList();
         var list = AddKept(MergeRazerIntoBluetooth(bluetooth, current), kept);
-        return (SortDevices(list), SortDevices(bluetooth.Concat(current)));
+        return (SortDevices(list), SortDevices(AddKept([.. bluetooth, .. current], kept)));
     }
 
 #if WINDOWS
     // Called under _publishLock. Both views use the same scan, with no further device queries.
     private void PublishWindowsDevices()
         => (_devices, _individualDevices) = WindowsBatteryViews(_btDevices,
-            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices), _logitechKept);
+            _razerDevices.Concat(_corsairDevices).Concat(_sonixDevices).Concat(_vgnDevices).Concat(_logitechDevices).Concat(_steelSeriesDevices), _logitechKept);
 #endif
 
 #if !WINDOWS

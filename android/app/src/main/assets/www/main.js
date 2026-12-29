@@ -102,8 +102,8 @@ export const $ = (id) => document.getElementById(id);
 // The native bridge (window.Android) is in every frame, sandboxed widgets included, so each call carries a key that only
 // the panel's own frames receive (MainActivity.bridgeKey). This wrapper adds it.
 const BRIDGE = ['weatherLocation', 'battery', 'buzz', 'buzzAtStrength', 'haptic', 'is24Hour', 'pcs', 'connectionSettings', 'selectPc', 'forgetPc', 'setPcLook', 'setBrightness', 'setHomeScreen', 'setCallScreen', 'setOrientation',
-  'setPinned', 'setVolumeKeys', 'graphics', 'setGraphics', 'setStandby', 'setHostLocked', 'setLanguage', 'transport', 'sensors', 'version', 'canListen', 'listen', 'stopListening', 'cancelListening', 'setBluetoothMic', 'trackpad', 'trackpadDrop', 'screenVideo', 'screenVideoPlace', 'screenVideoStop', 'clipboardText', 'setClipboardText', 'postClipboard', 'canWake', 'wakePc', 'openBridge', 'openPhoneMedia', 'phoneMedia', 'phoneMediaArt', 'phoneMediaControl', 'phoneMediaPlayers', 'phoneMediaPlayerIcon', 'selectPhoneMediaPlayer', 'openPhoneMediaPlayer', 'setPhoneMediaPlayerOrder', 'phoneQueue', 'phoneQueuePlay', 'phoneAudio', 'phoneVolume', 'phoneMute', 'openGitHubPullRequest', 'openGitHubPullRequestHost', 'nextAlarm', 'openAlarms', 'setTorch',
-  'phoneApps', 'appInfo', 'appBadges', 'launchApp', 'updateApp', 'postHaVoice', 'cancelHaVoice', 'postOpencodeChat', 'cancelOpencodeChat', 'speakHaVoice', 'speakNotification', 'stopHaVoice', 'systemTheme', 'pluginRecovery', 'canMinimize', 'minimizePanel', 'watchOtherPcs'];
+  'setPinned', 'setVolumeKeys', 'graphics', 'setGraphics', 'setStandby', 'setHostLocked', 'setLanguage', 'transport', 'sensors', 'version', 'canListen', 'listen', 'stopListening', 'cancelListening', 'setBluetoothMic', 'trackpad', 'trackpadDrop', 'screenVideo', 'screenVideoPlace', 'screenVideoStop', 'clipboardText', 'setClipboardText', 'postClipboard', 'canWake', 'wakePc', 'openBridge', 'openPhoneMedia', 'phoneMedia', 'phoneMediaArt', 'phoneMediaControl', 'phoneMediaPlayers', 'phoneMediaPlayerIcon', 'selectPhoneMediaPlayer', 'openPhoneMediaPlayer', 'setPhoneMediaPlayerOrder', 'phoneQueue', 'phoneQueuePlay', 'phoneAudio', 'phoneVolume', 'phoneMute', 'openGitHubPullRequest', 'openGitHubPullRequestHost', 'openYouTubeVideo', 'nextAlarm', 'openAlarms', 'setTorch',
+  'phoneApps', 'appInfo', 'appBadges', 'launchApp', 'updateApp', 'fromPlay', 'postHaVoice', 'cancelHaVoice', 'postOpencodeChat', 'cancelOpencodeChat', 'speakHaVoice', 'speakNotification', 'stopHaVoice', 'systemTheme', 'pluginRecovery', 'canMinimize', 'minimizePanel', 'watchOtherPcs'];
 export const bridge = typeof Android === 'undefined' ? null : Object.fromEntries(BRIDGE.filter((m) => typeof Android[m] === 'function')
   .map((m) => [m, (...args) => Android[m](window.__phoneboxKey || '', ...args)]));
 // Live preview inside the agent's layout editor: the layout comes from the editor (unsaved), not from the agent.
@@ -361,6 +361,23 @@ export async function safeFetch(url, opts = {}) {
       });
     }
     throw e;
+  }
+}
+
+// The open-on-pc endpoints answer 400 with the reason in the body; surface that text instead of a generic toast.
+export async function openOnPc(path, timeout = 5000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch(API + path, { method: 'POST', cache: 'no-store', signal: ctl.signal,
+      headers: { ...PANEL_HEADERS, 'X-PhoneBox-Timeout': String(timeout) } });
+    if (!r.ok) {
+      // the deadline must still be active while the refusal's body settles, or a stalled body hangs the call
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || 'HTTP ' + r.status);
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1656,10 +1673,11 @@ export function renderStatus(el, o = {}) {
   const waiting = (D.work?.sessions || []).filter((s) => s.status === 'waiting').length;
   if (waiting) kids.push(h('span', 'sep', '·'), h('span', 'smini', t('status.waitingCount', { n: waiting })));
   const u = D.state?.update;
-  // u.app follows whichever phone spoke to the agent last: this phone decides by its own version where it can tell
-  let mine = '';
-  try { mine = bridge?.version?.() || ''; } catch (_) {}
-  const appOld = u ? (mine ? olderVersion(mine, u.latest) : !!u.app) : false;
+  // u.app is true while any phone here has an older app: this phone decides by its own version where it can tell
+  let mine = '', play = false;
+  try { mine = bridge?.version?.() || ''; play = !!bridge?.fromPlay?.(); } catch (_) {}
+  // Google Play updates its own app, and may have a release later than GitHub: no notice for that one
+  const appOld = u && !play ? (mine ? olderVersion(mine, u.latest) : !!u.app) : false;
   if (u && (appOld || u.agent)) {
     // a phone not on USB (its port may only charge) gets the app from the agent itself when tapped (#1274), when the agent
     // can hand it over (u.wifiApk: a release with SHA256SUMS, and an agent that has the path); otherwise it still says to
@@ -4914,16 +4932,16 @@ export function openOverview() {
   renderAodBtn();
   renderGraphicsBtn();
   renderAppVersion();
-  // the phone's own Phone bridge screen (clipboard sharing with a Mac): only inside the Android app, and only when the agent
-  // says it has a bridge (macOS). A Windows or Linux agent, or one from before the bridge, sends no such flag: no button.
+  // Only the full Mac bridge has clipboard and notification switches.
   const ob = $('ovBridge');
   ob.hidden = PREVIEW || !bridge?.openBridge || cfg.bridge?.supported !== true;
   ob.replaceChildren(icon('smartphone', 'm'), t('s.bridge.title'));
-  // the phone's own music setting works locally on Android without a Mac bridge: offer it on Windows, Linux and offline
+  // On Windows/Linux this opens the same native screen without the Mac-only clipboard and notification controls.
   const opm = $('ovPhoneMedia');
   if (opm) {
     opm.hidden = PREVIEW || !bridge?.openPhoneMedia || cfg.bridge?.supported === true;
-    opm.replaceChildren(icon('music-2', 'm'), t('panel.phoneMusic'));
+    const battery = cfg.bridge?.battery === true;
+    opm.replaceChildren(icon(battery ? 'smartphone' : 'music-2', 'm'), t(battery ? 's.bridge.title' : 'panel.phoneMusic'));
   }
   // the computer's address on this Wi-Fi: typed, or searched for (only inside the Android app)
   const oc = $('ovConn');
@@ -6300,6 +6318,7 @@ export function applyDisplay() {
   const fill = d.widgetFill ?? 100;
   document.body.style.setProperty('--global-tile-fill', String(Math.max(0, Math.min(100, fill)) / 100));
   document.body.classList.toggle('no-shadows', d.noShadows === true);
+  document.body.classList.toggle('thick-sliders', d.thickSliders === true);
   document.body.classList.toggle('page-edges-cutout', d.pageEdgesCutout === true);
   // Approval card text size (#1924): the card's text, padding and buttons scale together (fitApproval)
   approvalScale = Number.isInteger(d.approvalTextSize) && d.approvalTextSize > 100 && d.approvalTextSize <= 200 ? d.approvalTextSize / 100 : 1;

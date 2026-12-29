@@ -66,12 +66,13 @@ internal static class WorkBuddyElicitation
         }
 
         question = question.Length > MaxQuestion ? question[..(MaxQuestion - 1)] + "…" : question;
-        // the cwd and the session id stay on this computer: they name the user's home
-        // folder and the chat, and the card is about the question, not about where it
-        // was asked. The session id is read only to find the project: with title
-        // sharing on that is the chat's title (the same as a status row's), and the
-        // row's UntitledName is the workspace name kept for the day sharing is off.
-        // Both go on the card so the title can be dropped the moment the switch is.
+        // The cwd stays on this computer: it names the user's home folder, and the card is
+        // about the question, not about where it was asked. The session id is the chat's own
+        // id (the same one its status row carries): it goes on the card so the phone can hang
+        // the waiting form on that chat's row — it names the chat, never its content. The chat
+        // title is prompt-derived text and rides along only while shareSessionTitles is on; the
+        // row's UntitledName is the workspace name kept for the day sharing is off, and
+        // Snapshot() swaps it in the moment the switch is.
         var sessionId = Str(input, "session_id") ?? "";
         // the input carries no edition mark, so the row is looked up across both
         // editions' prefixes (CN first): a Global chat's question reaches the phone
@@ -87,7 +88,7 @@ internal static class WorkBuddyElicitation
         // replies, dropped empty/overlong/duplicate ones and capped the list, so they are safe to add.
         if (choices is null)
             options.AddRange(w.QuickReplies.Select(r => new ApprovalOption(r, r, null)));
-        var a = new Approval(ApprovalStore.NewId(), "WorkBuddy", "", project,
+        var a = new Approval(ApprovalStore.NewId(), "WorkBuddy", sessionId, project,
             "", "WorkBuddy has a question", question, null,
             now, now + Math.Clamp(w.TimeoutSec, 10, 3600) * 1000L, "question",
             Options: options.Count > 0 ? options.ToArray() : null, Custom: choices is null,

@@ -16,21 +16,29 @@ public sealed record AppEntry(string Id, string Name, string Path);
 public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> log)
 {
     public const string WidgetType = "apps";
-    /// <summary>How old the list may get before it is read again. A test changes it.</summary>
+    /// <summary>How long to keep a successfully discovered catalog before refreshing.</summary>
     internal long RescanMs { get; set; } = 5 * 60_000;
+    internal Func<long> ScanClockMs { get; init; } = () => Environment.TickCount64;
 
     private readonly Lock _lock = new();
     private IReadOnlyList<AppEntry> _apps = [];
     private Dictionary<string, AppEntry> _byId = [];
     private long _scannedAt = long.MinValue / 2;
-    private int _scanning;
-    private sealed record IconEntry(byte[]? Png, long At);
-    private readonly ConcurrentDictionary<string, IconEntry> _icons = new();
+    private bool _discoveryFailed;
+    private Task? _scan;
+    private bool _warmRequested;
+    private bool _warmStarted;
+    private bool _warming;
+    private bool _warmPending;
+    private readonly SemaphoreSlim _mediaIconSlot = new(1);
+    private Dictionary<string, string?> _mediaIcons = [];
+    private readonly ConcurrentDictionary<string, byte[]> _icons = new();
+    private readonly ConcurrentDictionary<(string Id, bool Media), long> _iconFailures = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _iconGates = new(); // one conversion per app at a time
     private readonly SemaphoreSlim _iconSlots = new(2); // icon conversion spawns sips / qlmanage: at most two at a time
 
     /// <summary>
-    /// How long a failed conversion is remembered before it is tried again (a timeout on a busy computer). Shorter than
+    /// How long to wait before retrying failed Windows discovery or an icon conversion. Shorter than
     /// the panel's one retry after 15 s (widgets/pc.js), so that retry gets a fresh attempt instead of the cached failure.
     /// </summary>
     internal long FailureRetryMs { get; init; } = 10_000;
@@ -57,23 +65,92 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
     /// <summary>The installed apps by name. The first call scans; later calls return the last scan and rescan in the background.</summary>
     public IReadOnlyList<AppEntry> List()
     {
-        bool first;
-        lock (_lock) first = _byId.Count == 0 && _scannedAt < 0;
-        if (first) { Rescan(); return _apps; }
-        if (Environment.TickCount64 - Volatile.Read(ref _scannedAt) > RescanMs && Interlocked.CompareExchange(ref _scanning, 1, 0) == 0)
-            _ = Task.Run(() => { try { Rescan(); } finally { Volatile.Write(ref _scanning, 0); } });
-        return _apps;
+        EnsureCatalog(warm: true);
+        lock (_lock) return _apps;
+    }
+
+    private void EnsureCatalog(bool warm)
+    {
+        Task? first;
+        lock (_lock)
+        {
+            RefreshIfStale(warm);
+            first = _scannedAt < 0 ? _scan : null;
+        }
+        // Only cold catalog reads wait. Media polls can still return initials during discovery.
+        first?.GetAwaiter().GetResult();
+    }
+
+    // Called under _lock. All apps can request warming even if a media poll started discovery.
+    private void RefreshIfStale(bool warm)
+    {
+        // A busy Windows shell can time out even on the first poll. Back off without
+        // treating an empty or retained catalog as a successful five-minute scan.
+        var interval = _discoveryFailed ? Math.Min(RescanMs, FailureRetryMs) : RescanMs;
+        if (ScanClockMs() - _scannedAt < interval)
+        {
+            if (warm) StartWarming();
+            return;
+        }
+        _warmRequested |= warm;
+        _scan ??= Task.Run(() =>
+        {
+            try { Rescan(); }
+            finally
+            {
+                lock (_lock)
+                {
+                    _scan = null;
+                    if (_warmRequested) StartWarming();
+                    _warmRequested = false;
+                }
+            }
+        });
     }
 
     public AppEntry? Find(string id)
     {
         if (string.IsNullOrEmpty(id)) return null;
-        List();
+        EnsureCatalog(warm: false);
         lock (_lock) return _byId.GetValueOrDefault(id);
     }
 
     /// <summary>For tests: the Linux launcher folders instead of the system's.</summary>
     internal IEnumerable<string>? LinuxDirs { get; init; }
+
+    // Never walk AppsFolder on a controls poll. The first poll can show initials while the
+    // shared catalog loads. Only the visible buttons will request images from /api/apps/icon.
+    internal IReadOnlyList<DeckMedia> WithMediaIcons(IReadOnlyList<DeckMedia> media)
+    {
+        Dictionary<string, string?> icons;
+        lock (_lock)
+        {
+            RefreshIfStale(warm: false);
+            icons = _mediaIcons;
+        }
+        if (icons.Count == 0) return media;
+        return media.Select(player => player with { IconId = icons.GetValueOrDefault("id:" + player.Id)
+            ?? (icons.TryGetValue("exe:" + player.Id, out var match)
+                ? match : icons.GetValueOrDefault("name:" + player.Name)) }).ToArray();
+    }
+
+    internal static Dictionary<string, string?> MediaIconIndex(IEnumerable<AppEntry> apps)
+    {
+        var icons = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        void AddUnique(string key, string id)
+        {
+            if (!icons.TryAdd(key, id)) icons[key] = null;
+        }
+        foreach (var app in apps)
+        {
+            icons["id:" + app.Path] = app.Id; // Windows catalog paths are AppUserModelIds
+            // Some players report just vlc.exe while AppsFolder uses a known-folder path.
+            if (app.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                AddUnique("exe:" + app.Path[(app.Path.LastIndexOf('\\') + 1)..], app.Id);
+            AddUnique("name:" + app.Name, app.Id);
+        }
+        return icons;
+    }
 
     internal void Rescan()
     {
@@ -115,20 +192,44 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
                 found.TryAdd(entry.Id, entry);
             }
         var list = found.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var mediaIcons = OperatingSystem.IsWindows() ? MediaIconIndex(list) : [];
         lock (_lock)
         {
-            if (WindowsCatalogAfterDiscovery(_apps, list, windowsDiscoveryFailed) is { } kept && !ReferenceEquals(kept, list))
-            {
-                _scannedAt = Environment.TickCount64; // tried again after the usual wait, not with every request
-                return;
-            }
+            _scannedAt = ScanClockMs();
+            _discoveryFailed = windowsDiscoveryFailed;
+            if (!ReferenceEquals(WindowsCatalogAfterDiscovery(_apps, list, windowsDiscoveryFailed), list)) return;
             _apps = list;
+            _warmStarted = false;
+            _mediaIcons = mediaIcons;
             _byId = found;
             _linuxIcons = icons;
-            _scannedAt = Environment.TickCount64;
         }
-        if (Supported && WarmIcons && Interlocked.CompareExchange(ref _warming, 1, 0) == 0)
-            _ = Task.Run(async () => { try { await WarmIconsAsync(list); } finally { Volatile.Write(ref _warming, 0); } });
+    }
+
+    private void StartWarming()
+    {
+        if (_warmStarted || !Supported || !WarmIcons) return;
+        if (_warming)
+        {
+            _warmPending = true;
+            return;
+        }
+        _warming = true;
+        _warmStarted = true;
+        var list = _apps;
+        _ = Task.Run(async () =>
+        {
+            try { await WarmIconsAsync(list); }
+            finally
+            {
+                lock (_lock)
+                {
+                    _warming = false;
+                    if (_warmPending) StartWarming();
+                    _warmPending = false;
+                }
+            }
+        });
     }
 
     internal static IReadOnlyList<AppEntry> WindowsCatalogAfterDiscovery(
@@ -152,8 +253,6 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
         log.LogWarning("Application discovery failed: {FailureKind}", kind);
     }
 
-    private int _warming;
-
     /// <summary>
     /// Converts the icons one after another in the background, so the phone gets them from the cache: a first
     /// conversion (sips / Quick Look) can take longer than the phone waits for an image on a busy computer.
@@ -162,7 +261,7 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
     {
         foreach (var a in apps)
         {
-            if (TryCached(a.Id, out _)) continue;
+            if (TryCached(a.Id, false, out _)) continue;
             try { await IconAsync(a.Id, CancellationToken.None); } catch { }
         }
     }
@@ -224,40 +323,47 @@ public sealed partial class AppCatalog(ConfigStore config, ILogger<AppCatalog> l
     /// A 96 px PNG of the app's icon. Successes are kept; a failure is kept for <see cref="FailureRetryMs"/>, then the
     /// next request converts again.
     /// </summary>
-    public async Task<byte[]?> IconAsync(string id, CancellationToken ct)
+    public async Task<byte[]?> IconAsync(string id, CancellationToken ct, bool media = false)
     {
         if (!Supported || Find(id) is not { } app) return null;
-        if (TryCached(id, out var cached)) return cached;
+        media = media && OperatingSystem.IsWindows();
+        if (TryCached(id, media, out var cached)) return cached;
         // background warming and a phone request can ask for the same app at once: the second waits for the first
         var gate = _iconGates.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            if (TryCached(id, out cached)) return cached;
-            await _iconSlots.WaitAsync(ct);
+            if (TryCached(id, media, out cached)) return cached;
+            // Keep slow picker extractions out of the All apps queue, even after a Shell timeout.
+            var slots = media ? _mediaIconSlot : _iconSlots;
+            await slots.WaitAsync(ct);
             try
             {
                 Dictionary<string, string?> linuxIcons;
                 lock (_lock) linuxIcons = _linuxIcons;
                 var defaultConverter = Converter.Method.DeclaringType == typeof(AppCatalog) && Converter.Method.Name == nameof(MakeIcon);
                 var png = OperatingSystem.IsWindows()
-                    ? defaultConverter ? WindowsIcon(app) : Converter(app)
+                    ? defaultConverter ? WindowsIcon(app, media) : Converter(app)
                     : linuxIcons.TryGetValue(id, out var icon) && defaultConverter ? LinuxIcon(icon) : Converter(app);
-                _icons[id] = new IconEntry(png, Environment.TickCount64);
+                if (png is null) _iconFailures[(id, media)] = Environment.TickCount64;
+                else
+                {
+                    _icons[id] = png;
+                    _iconFailures.TryRemove((id, false), out _);
+                    _iconFailures.TryRemove((id, true), out _);
+                }
                 return png;
             }
-            finally { _iconSlots.Release(); }
+            finally { slots.Release(); }
         }
         finally { gate.Release(); }
     }
 
-    private bool TryCached(string id, out byte[]? png)
+    private bool TryCached(string id, bool media, out byte[]? png)
     {
-        png = null;
-        if (!_icons.TryGetValue(id, out var e)) return false;
-        if (e.Png is null && Environment.TickCount64 - e.At >= FailureRetryMs) return false; // failed a while ago: try again
-        png = e.Png;
-        return true;
+        if (_icons.TryGetValue(id, out png)) return true;
+        return _iconFailures.TryGetValue((id, media), out var failedAt)
+            && Environment.TickCount64 - failedAt < FailureRetryMs;
     }
 
     private static byte[]? MakeIcon(AppEntry app)

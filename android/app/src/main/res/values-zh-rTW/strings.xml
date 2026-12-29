@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Mac 沒有回應：文字可能已經送達。再次傳送前，請先在 Mac 上確認。</string>
     <string name="bridge_notifications_switch">在 Mac 上顯示通知</string>
     <string name="bridge_notifications_help">來電、訊息和應用程式通知會連同文字一起顯示在 Mac 上。逐一選擇應用程式，或開啟「所有應用程式」。也要在 Mac 的手機橋接設定中開啟手機通知。</string>
+    <string name="bridge_battery_switch">分享這支手機的電池狀態</string>
+    <string name="bridge_battery_help">約每 15 分鐘將電量和充電狀態傳送至所選電腦，供裝置電池小工具顯示。</string>
     <string name="bridge_media_switch">在「正在播放」中顯示手機的音樂</string>
     <string name="bridge_media_help">當電腦沒有播放任何內容時，這支手機正在播放的歌曲會顯示在「正在播放」小工具中，小工具的按鈕可控制它。它不會離開手機。需要通知存取權限。</string>
     <string name="bridge_badges_switch">在「應用程式」小工具中顯示通知標記</string>

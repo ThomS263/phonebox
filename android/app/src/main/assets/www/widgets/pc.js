@@ -1,4 +1,4 @@
-import { $, API, BROWSER, D, setText, degText, pcDeg, cpuModel, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, providerLogo, agentClock, ago, api, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, loadPanelPicture, ringSvg, noteFrameTouch, frameSwipe, online, wakeComputer, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText, clockNow, wallNow, wallTime } from '../main.js';
+import { $, API, BROWSER, D, setText, degText, pcDeg, cpuModel, curPage, pages, PANEL_HEADERS, PREVIEW, LOCALE, Q_STYLE, providerLogo, agentClock, ago, api, openOnPc, bridge, cfg, cfgVersion, configMark, configReadSince, localWriteStored, loadConfig, loadPanelPicture, ringSvg, noteFrameTouch, frameSwipe, online, wakeComputer, color, cssVar, rulesPaused, toggleRulesPause, fillIcon, fmtDur, fmtHM, fmtMem, fmtReset, gotoPageRef, gpuMem, gpusOf, h, en, haptic, icon, openSheet, paceInfo, pad, pairedPcs, quotaProviders, r1, shortDur, shortGpu, store, switchPc, t, tick, toast, transport, emo, labelled, rich, tp, tpv, quotaText, clockNow, wallNow, wallTime } from '../main.js';
 import { W } from '../registry.js';
 import { batteryStep, batteryTime } from './battery-pace.js';
 import { bindCpuDetails } from './basic.js';
@@ -2690,6 +2690,10 @@ W.apps = {
 // A calendar's events in the time of day to show (wallTime), as `now` is there; an all-day event is a date already.
 const wallEvents = (cal) => (cal?.events || []).map((e) => (e.allDay ? e : { ...e, start: wallTime(e.start).getTime(), end: wallTime(e.end).getTime() }));
 
+// Tapping a calendar row (Agenda) or the title (Next up) opens that event's own page on the computer, by its
+// opaque id; the agent refuses an id that is no longer in its list, so a stale tap cannot open a different event.
+function openEvent(id) { openOnPc('/calendar/open?id=' + encodeURIComponent(id)).catch((e) => toast(e && e.message ? e.message : t('panel.pcNoAnswer'), 'err')); }
+
 // Upcoming events from the calendars set up in the agent (ICS feeds). Small: the current / next event; larger: a
 // list grouped by day, with the event that is happening now highlighted.
 W.agenda = {
@@ -2697,7 +2701,7 @@ W.agenda = {
   create(box, ctx) {
     const { o } = ctx;
     const hideWhenEmpty = emptyHider(ctx);
-    const days = Math.max(1, Math.min(14, +o.days || 7));
+    const days = Math.max(1, Math.min(31, +o.days || 7));
     const showCountdown = o.showCountdown !== false;
     const showEndTime = o.showEndTime !== false;
     const only = String(o.calendars || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -2760,6 +2764,12 @@ W.agenda = {
           h('span', 'ag-when', isNow && showEndTime ? tpv('until {time}', { time: hm(e.end) })
             : showCountdown && e === next ? inMin(e.start) : ''));
         row.style.setProperty('--c', e.color);
+        // tapping a row opens the event's own page on the computer, by its opaque id, and only when this
+        // widget's option and the event's own canOpen both allow it
+        if (o.open === true && e.canOpen === true) {
+          row.classList.add('link');
+          row.onclick = () => { haptic(); openEvent(e.id); };
+        }
         if (isNow) row.style.setProperty('--p', Math.min(1, (now - e.start) / Math.max(1, e.end - e.start)));
         rows.push(row);
       }
@@ -3277,6 +3287,15 @@ W.nextup = {
         key = k;
         box.classList.toggle('now', !!cur);
         track.hidden = !cur;
+        const openable = !!ev && o.open === true && ev.canOpen === true;
+        if (openable) {
+          title.classList.add('link');
+          title.onclick = () => { haptic(); openEvent(ev.id); };
+        } else {
+          // no event, or no opening here: the previous event's handler must not linger on the title
+          title.onclick = null;
+          title.classList.remove('link');
+        }
         if (!ev) {
           when.textContent = ''; meta.textContent = '';
           title.textContent = !cal ? t('w.loading') : cal.updated || evs.length ? t('w.noEvents') : tp('Add a calendar in Settings › General');

@@ -786,8 +786,8 @@ public sealed class TrueNasTests : IDisposable
             Assert.DoesNotContain(nas.Fingerprint, phone);
             // the alerts and the disks views read the same
             Assert.Null(store.Save(Config("disks").Replace("""{ "type": "truenas",""", """{ "type": "truenas", "x": 4, "y": 0, "w": 4, "h": 3, "options": { "show": "alerts" } }, { "type": "truenas",""")));
-            await Until(() => monitor.Snapshot().Single() is { Alerts.Count: 2, Disks.Count: 3 });
-            Assert.Equal(45.0, monitor.Snapshot().Single().Disks![1].Temp);
+            // (the live feed is gone with the overview: until then the snapshot is still the overview's, and is cleared next)
+            await Until(() => monitor.Snapshot().Single() is { Live: null, Alerts.Count: 2, Disks: [_, { Temp: 45.0 }, _] });
             Assert.DoesNotContain("disk.temperatures", nas.Methods);
             Assert.DoesNotContain("disk.temperature", nas.Methods);
             Assert.DoesNotContain("serial_lunid", JsonSerializer.Serialize(monitor.Snapshot()));
@@ -833,8 +833,9 @@ public sealed class TrueNasTests : IDisposable
 
     private static async Task Until(Func<bool> condition, Func<string>? why = null)
     {
-        for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(50);
-        Assert.True(condition(), why?.Invoke());
+        // seen once is enough: asked a second time, a snapshot that changes in between would fail the test
+        for (var i = 0; i < 200; i++, await Task.Delay(50)) if (condition()) return;
+        Assert.Fail(why?.Invoke() ?? "the condition was not met within 10 seconds");
     }
 
     /// <summary>

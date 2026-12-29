@@ -42,7 +42,7 @@ public sealed class ClipboardHistory(ConfigStore config, ILogger<ClipboardHistor
 
     /// <summary>
     /// The list goes only to a phone that shows a recording Clipboard history widget itself: another phone paired with
-    /// the same computer, whose pages have no such widget, gets nothing.
+    /// the same computer, whose pages have no such widget, gets nothing (layout, not a limit: every paired phone is trusted alike).
     /// </summary>
     internal static bool Shows(AgentConfig c, string? deviceId) => c.PagesFor(deviceId).Where(p => p.Enabled)
         .SelectMany(p => (p.Widgets ?? []).SelectMany(w => new[] { w }.Concat(StackWidgets.Children(w).Where(ch => ch.Enabled)

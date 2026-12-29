@@ -23,14 +23,14 @@ fun signingValue(name: String): String? =
 
 android {
     namespace = "net.oxog.phonebox.deskpanel"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "net.oxog.phonebox.deskpanel"
         minSdk = 21 // Android 5.0; see CONTRIBUTING.md before changing it
-        targetSdk = 35
-        versionCode = 90
-        versionName = "0.13.5"
+        targetSdk = 36
+        versionCode = 92
+        versionName = "0.13.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -51,6 +51,27 @@ android {
             isMinifyEnabled = true; isShrinkResources = true
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+
+    // The same app twice, with the same package name and signing key, so one installs over the other and the pairing stays.
+    // "github" is the APK of the releases and the default. "play" is for Google Play, which doesn't allow an app to update
+    // itself: it has no AppUpdate and no REQUEST_INSTALL_PACKAGES, and it does without READ_CONTACTS (all three live in src/github).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            isDefault = true
+            buildConfigField("boolean", "FROM_PLAY", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "FROM_PLAY", "true")
+        }
+    }
+
+    bundle {
+        // the panel's language can be another one than the phone's, so Google Play must not leave languages out
+        language { enableSplit = false }
     }
 
     buildFeatures {
@@ -78,18 +99,22 @@ android {
     }
 }
 
+// The names from before the flavours: each checks both.
+tasks.register("lintDebug") { dependsOn("lintGithubDebug", "lintPlayDebug") }
+tasks.register("testDebugUnitTest") { dependsOn("testGithubDebugUnitTest", "testPlayDebugUnitTest") }
+
 // JaCoCo report for the JVM unit tests: HTML for a person, XML (Cobertura) for the repository coverage gate.
 tasks.register<JacocoReport>("jacocoDebugUnitTestReport") {
-    dependsOn("testDebugUnitTest")
+    dependsOn("testGithubDebugUnitTest")
     group = "verification"
     description = "Coverage of the debug unit tests (HTML + XML in build/reports/jacoco)."
 
-    val classes = fileTree("$buildDir/intermediates/javac/debug") { exclude(jacocoExcludes) } +
-        fileTree("$buildDir/tmp/kotlin-classes/debug") { exclude(jacocoExcludes) }
+    val classes = fileTree("$buildDir/intermediates/javac/githubDebug") { exclude(jacocoExcludes) } +
+        fileTree("$buildDir/tmp/kotlin-classes/githubDebug") { exclude(jacocoExcludes) }
 
     classDirectories.setFrom(classes)
-    sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
-    executionData.setFrom(fileTree("$buildDir") { include("jacoco/testDebugUnitTest.exec") })
+    sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin", "src/github/java"))
+    executionData.setFrom(fileTree("$buildDir") { include("jacoco/testGithubDebugUnitTest.exec") })
 
     reports {
         html.required.set(true)

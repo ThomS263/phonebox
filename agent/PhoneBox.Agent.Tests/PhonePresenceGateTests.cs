@@ -97,7 +97,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         try { Directory.Delete(_root, true); } catch (IOException) { }
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> Get(string via, string device, string app = "9.9.9", bool ios = false)
+    private async Task<(HttpStatusCode Status, string Body)> Get(string via, string device, string app = "9.9.9", bool ios = false, bool play = false)
     {
         var (url, key) = via switch
         {
@@ -110,6 +110,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         req.Headers.Add("X-PhoneBox-App", app);
         req.Headers.Add("X-PhoneBox-Device", device);
         req.Headers.Add("X-PhoneBox-Model", ios ? "iOS 27.2 iPhone" : "Pixel 9");
+        if (play) req.Headers.Add("X-PhoneBox-Store", "play");
         using var res = await _http!.SendAsync(req);
         return (res.StatusCode, await res.Content.ReadAsStringAsync());
     }
@@ -159,6 +160,20 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.True(ApprovalStore.PhoneConnected);
         Assert.Equal("0.0.1", UpdateService.AppVersion);
+    }
+
+    [Fact]
+    public async Task AnAppFromGooglePlayReportsApartFromTheOthers()
+    {
+        UpdateService.AppVersion = "0.0.1";
+        try
+        {
+            var (status, _) = await Get("wifi", Device(), app: "0.0.2", play: true);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal("0.0.1", UpdateService.AppVersion);
+            Assert.Equal("0.0.2", UpdateService.PlayAppVersion);
+        }
+        finally { UpdateService.PlayAppVersion = null; }
     }
 
     private async Task<HttpStatusCode> Decide(string via, string id)

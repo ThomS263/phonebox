@@ -48,6 +48,7 @@ internal class WeatherLocation(private val activity: Activity, private val label
         changed()
     }
 
+    @SuppressLint("MissingPermission") // lint overlooks the permission in src/main when a flavour has a manifest of its own
     private fun stop() {
         handler.removeCallbacks(timeout)
         pending?.let { runCatching { manager.removeUpdates(it) } }

@@ -144,3 +144,9 @@ test('a run longer than a minute still ends with its error', async ({ page }) =>
   await page.clock.runFor(100_000);
   await expect(page.locator('#toast')).toContainText('The late failure.');
 });
+
+test('the Updates card says that Google Play updates the app it installed', async ({ page }) => {
+  await open(page, status({ appFromPlay: true, latest: '0.9.23' }));
+  await expect(page.locator('#updInfo')).toContainText('0.9.22 · updates come from Google Play');
+  await expect(page.locator('#updInfo')).not.toContainText('needs USB');
+});

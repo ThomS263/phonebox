@@ -2,15 +2,17 @@ using System.Diagnostics;
 
 namespace PhoneBox.Agent;
 
-internal static class StaWorker
+internal sealed class StaWorker
 {
-    private static readonly object Gate = new();
-    private static bool running;
+    internal static readonly StaWorker Catalog = new();
+    internal static readonly StaWorker Media = new();
+    private readonly object Gate = new();
+    private bool running;
 
-    internal static object Invoke(Func<object?> action, int timeoutMs) =>
+    internal object Invoke(Func<object?> action, int timeoutMs) =>
         Invoke(action, timeoutMs, thread => thread.Start());
 
-    internal static object Invoke(Func<object?> action, int timeoutMs, Action<Thread> startThread)
+    internal object Invoke(Func<object?> action, int timeoutMs, Action<Thread> startThread)
     {
         var stopwatch = Stopwatch.StartNew();
         lock (Gate)

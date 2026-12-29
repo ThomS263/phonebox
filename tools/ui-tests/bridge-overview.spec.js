@@ -1,7 +1,6 @@
 // The page overview (long-press the page dots) is where the phone's own Phone bridge screen is reached from the panel.
-// The button exists only inside the Android app (window.Android with openBridge) AND only when the agent says it has a
-// bridge: macOS does, Windows and Linux do not (the screen could only say "unsupported"), and an agent from before the
-// bridge says nothing. The agent's answer is bridge.supported in the public config.
+// macOS uses the full bridge screen. Other agents use the phone-only screen, labelled Phone bridge
+// when battery sharing is supported and Phone music for older agents.
 const { test, expect } = require('@playwright/test');
 
 /** The panel with a one-note page; [bridge] is what the agent's public config says about its bridge (undefined: no such key). */
@@ -44,7 +43,17 @@ test('the overview offers Phone bridge inside the app when the agent has a bridg
   await expect(page.locator('#overview')).toBeHidden();
 });
 
-test('a Windows or Linux agent has no bridge, so there is no Phone bridge button', async ({ page }) => {
+test('battery sharing uses Phone bridge without exposing Mac-only controls', async ({ page }) => {
+  await openPanel(page, { bridge: { supported: false, battery: true } });
+  await expect(page.locator('#ovBridge')).toBeHidden();
+  const button = page.locator('#ovPhoneMedia');
+  await expect(button).toContainText('Phone bridge');
+  await button.click();
+  expect(await page.evaluate(() => window.__openedPhoneMedia.length)).toBe(1);
+  expect(await page.evaluate(() => window.__opened.length)).toBe(0);
+});
+
+test('an older Windows or Linux agent has no Phone bridge button', async ({ page }) => {
   await openPanel(page, { bridge: { clipboard: false, supported: false } });
   await expect(page.locator('#ovBridge')).toBeHidden();
 });

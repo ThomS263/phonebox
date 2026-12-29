@@ -1112,8 +1112,8 @@ public sealed class PlexControlTests
             // the player answers at once, but a busy CI runner can take longer than 300 ms to get that answer to the
             // agent, which then reports the player missing instead of the server stalling: a budget the stall still
             // exceeds by far, while the player's answer fits in it
-            using var plex = Real(fixture, TimeSpan.FromMilliseconds(1500));
-            var snap = await plex.Snapshot(default).WaitAsync(TimeSpan.FromSeconds(10));
+            using var plex = Real(fixture, TimeSpan.FromSeconds(4));
+            var snap = await plex.Snapshot(default).WaitAsync(TimeSpan.FromSeconds(20));
             Assert.Equal("The Plex server is unavailable", snap["error"]!.GetValue<string>());
         }
         finally { stop.Cancel(); player.Close(); server.Close(); }

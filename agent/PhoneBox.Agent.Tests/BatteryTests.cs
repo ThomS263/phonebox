@@ -423,7 +423,7 @@ public class BatteryTests
 
         var both = BatteryMonitor.WindowsBatteryViews([], [receiver, other, cable], [sleeping]);
         Assert.Equal([cable, sleeping], both.List);
-        Assert.Equal([receiver, other, cable], both.Individual);
+        Assert.Equal([receiver, other, cable, sleeping], both.Individual); // a gauge can be set to it too (#2712)
         var unplugged = BatteryMonitor.WindowsBatteryViews([], [other, receiver], []);
         Assert.Equal(40, Assert.Single(unplugged.Individual, d => d.SourceKey == receiver.SourceKey).Level);
         var missing = BatteryMonitor.WindowsBatteryViews([], [other], []);
@@ -1736,6 +1736,24 @@ public class BatteryTests
         Assert.Single(LogitechListed([], seen, BatteryMonitor.LogitechKeepMs));
         Assert.Empty(LogitechListed([], seen, BatteryMonitor.LogitechKeepMs + 1));
         Assert.Empty(seen);
+    }
+
+    [Fact]
+    public void LogitechKeepRecent_KeepsASleepingDeviceForHoursWhileItsReceiverIsPluggedIn()
+    {
+        const string bolt = @"\\?\hid#vid_046d&pid_c548&mi_02&col02#1";
+        var seen = new Dictionary<string, (DeviceBattery Reading, long At)>();
+        var mouse = BatteryMonitor.IdentifyLogitech(new("MX Anywhere 3S", 45, "mouse", false), bolt, 2);
+        List<DeviceBattery> Kept(long now, params string[] paths) =>
+            BatteryMonitor.LogitechKeepRecent([], seen, now, d => BatteryMonitor.LogitechPlugged(d, paths));
+
+        BatteryMonitor.LogitechKeepRecent([mouse], seen, 0);
+        Assert.Equal(mouse, Assert.Single(Kept(3 * 60 * 60_000, bolt.ToUpperInvariant())));
+        // another receiver, or none: as before
+        Assert.Empty(Kept(3 * 60 * 60_000, bolt + "0"));
+
+        BatteryMonitor.LogitechKeepRecent([mouse], seen, 0);
+        Assert.Empty(Kept(BatteryMonitor.LogitechKeepPluggedMs + 1, bolt));
     }
 
     [Fact]

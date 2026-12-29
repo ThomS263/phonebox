@@ -12,6 +12,15 @@ public class IcsTests
     private static DateTime Utc(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
 
     [Fact]
+    public void EventUrlIsKept()
+    {
+        var with = Ics.Parse(Cal("UID:1\nDTSTART:20261110T090000Z\nDTEND:20261110T093000Z\nURL:https://example.com/x"), From, To).Single();
+        Assert.Equal("https://example.com/x", with.Url);
+        var without = Ics.Parse(Cal("UID:2\nDTSTART:20261110T090000Z\nSUMMARY:Plain"), From, To).Single();
+        Assert.Null(without.Url);
+    }
+
+    [Fact]
     public void SingleEventInUtc()
     {
         var e = Ics.Parse(Cal("UID:1\nDTSTART:20261110T090000Z\nDTEND:20261110T093000Z\nSUMMARY:Stand-up\\, team\nLOCATION:Room 1"), From, To).Single();
@@ -117,6 +126,83 @@ public class IcsTests
         ], starts);
     }
 
+    private static string[] Listed(string[] events, string computer = "UTC") =>
+        [.. Ics.Parse(Cal(events), From, To, TimeZoneInfo.FindSystemTimeZoneById(computer)).OrderBy(e => e.Start).Select(e =>
+            Utc(e.Start).ToString("dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " " + (e.End - e.Start) / 60_000 + " " + e.Title)];
+
+    [Fact]
+    public void DatesAddedToASeriesAreListed()
+    {
+        // a weekly class with two extra lessons, one of them on a day the rule has anyway
+        Assert.Equal(["09 09:00 60 Class", "12 14:00 60 Class", "16 09:00 60 Class"], Listed(
+            ["UID:c\nDTSTART:20261109T090000Z\nDTEND:20261109T100000Z\nRRULE:FREQ=WEEKLY;COUNT=2\nRDATE:20261112T140000Z,20261116T090000Z\nSUMMARY:Class"]));
+        // no rule at all, the dates on more than one line, one of them before the window and one after it
+        Assert.Equal(["10 09:00 60 Talk", "13 09:00 60 Talk"], Listed(
+            ["UID:t\nDTSTART:20261101T090000Z\nDURATION:PT1H\nRDATE:20261110T090000Z,20261102T090000Z\nRDATE:20261113T090000Z,20270101T090000Z\nSUMMARY:Talk"]));
+        // all day
+        Assert.Equal(["09 00:00 1440 Bins", "19 00:00 1440 Bins"], Listed(
+            ["UID:b\nDTSTART;VALUE=DATE:20261109\nRDATE;VALUE=DATE:20261119\nSUMMARY:Bins"]));
+    }
+
+    [Fact]
+    public void AnAddedDateIsOnTheClockOfItsSeriesUnlessItNamesAZone()
+    {
+        Assert.Equal(["09 14:00 0 Call", "10 14:00 0 Call", "11 08:00 0 Call", "12 09:00 0 Call"], Listed(
+            ["UID:z\nDTSTART;TZID=America/New_York:20261109T090000\nRDATE:20261110T090000\nRDATE;TZID=Europe/Berlin:20261111T090000\nRDATE:20261112T090000Z\nSUMMARY:Call"], "Asia/Tokyo"));
+        // a series in UTC: added and left-out times are too
+        Assert.Equal(["09 09:00 0 Call", "11 09:00 0 Call"], Listed(
+            ["UID:u\nDTSTART:20261109T090000Z\nRDATE:20261110T090000,20261111T090000\nEXDATE:20261110T090000\nSUMMARY:Call"], "Asia/Tokyo"));
+    }
+
+    [Fact]
+    public void AnAddedPeriodLastsAsLongAsItSays()
+    {
+        Assert.Equal(["09 09:00 60 Shift", "10 09:00 180 Shift", "11 09:00 30 Shift"], Listed(
+            ["UID:p\nDTSTART:20261109T090000Z\nDTEND:20261109T100000Z\nRDATE;VALUE=PERIOD:20261110T090000Z/20261110T120000Z,20261111T090000Z/PT30M\nSUMMARY:Shift"]));
+    }
+
+    [Fact]
+    public void AnAddedDateInYearOneDoesNotStopTheFeed()
+    {
+        // an hour before it there is no date at all
+        Assert.Contains("10 09:00 0 Two", Listed(
+            ["UID:x\nDTSTART:20261109T090000Z\nDURATION:-PT1H\nRDATE:00010101T000000Z\nSUMMARY:One", "UID:y\nDTSTART:20261110T090000Z\nSUMMARY:Two"]));
+    }
+
+    [Fact]
+    public void AnAddedPeriodThatIsOverDoesNotComeBackAsTheRulesOwn()
+    {
+        // the rule has the 10th too, for an hour; at 09:45 the half hour of the added period is over
+        string[] feed = ["UID:p\nDTSTART:20261109T090000Z\nDURATION:PT1H\nRRULE:FREQ=DAILY;COUNT=2\nRDATE;VALUE=PERIOD:20261110T090000Z/PT30M\nSUMMARY:Shift"];
+        var at = new DateTime(2026, 11, 10, 9, 15, 0, DateTimeKind.Utc);
+        Assert.Equal(30 * 60_000, Assert.Single(Ics.Parse(Cal(feed), at, To, TimeZoneInfo.Utc)) is var e ? e.End - e.Start : 0);
+        Assert.Empty(Ics.Parse(Cal(feed), at.AddMinutes(30), To, TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void AnAddedDateCanBeLeftOutOrMoved()
+    {
+        Assert.Equal(["09 09:00 0 Club", "13 18:00 0 Club (moved)"], Listed(
+            ["UID:m\nDTSTART:20261109T090000Z\nRDATE:20261110T090000Z,20261111T090000Z\nEXDATE:20261110T090000Z\nSUMMARY:Club",
+             "UID:m\nRECURRENCE-ID:20261111T090000Z\nDTSTART:20261113T180000Z\nRDATE:20261110T090000Z\nSUMMARY:Club (moved)"]));
+        // in a series in UTC, an original start without a zone is in UTC too
+        Assert.Equal(["09 09:00 0 Club", "10 11:00 0 Club (moved)"], Listed(
+            ["UID:n\nDTSTART:20261109T090000Z\nRDATE:20261110T090000\nSUMMARY:Club",
+             "UID:n\nRECURRENCE-ID:20261110T090000\nDTSTART:20261110T110000Z\nSUMMARY:Club (moved)"], "Asia/Tokyo"));
+    }
+
+    [Theory]
+    [InlineData("RDATE:")]
+    [InlineData("RDATE:soon,20261110")]
+    [InlineData("RDATE;VALUE=PERIOD:20261110T090000Z/20261109T090000Z,20261110T090000Z/-PT1H")]
+    [InlineData("RDATE;VALUE=PERIOD:99991231T235959Z/P20000000D")]
+    [InlineData("RDATE;VALUE=PERIOD:20261110T090000Z/20261111")]
+    public void AnAddedDateThatCannotBeReadIsLeftOut(string line)
+    {
+        Assert.Equal(["09 09:00 0 One", "10 09:00 0 Two"], Listed(
+            [$"UID:x\nDTSTART:20261109T090000Z\n{line}\nSUMMARY:One", "UID:y\nDTSTART:20261110T090000Z\nSUMMARY:Two"]));
+    }
+
     [Fact]
     public void DailyStandUpFromYearsAgoStillShows()
     {
@@ -142,6 +228,21 @@ public class IcsTests
         // Google Calendar writes some timed events with a plain date here: that day is the last one
         var events = Ics.Parse(Cal($"UID:u\n{start}\nRRULE:FREQ=DAILY;UNTIL=20261111\nSUMMARY:Until"), From, To);
         Assert.Equal([From.AddHours(firstHour), From.AddDays(1).AddHours(firstHour), From.AddDays(2).AddHours(firstHour)], events.Select(e => Utc(e.Start)));
+    }
+
+    [Theory]
+    // on the computer's clock instead, 09:00 on the 11th is over before the New York event starts, and before midnight UTC of an all-day one
+    [InlineData("DTSTART;TZID=America/New_York:20261109T090000", "20261111T090000", "Europe/Berlin", "11-09 14,11-10 14,11-11 14")]
+    // and here the end of the 11th comes after the start of the Tokyo event on the 12th
+    [InlineData("DTSTART;TZID=Asia/Tokyo:20261109T080000", "20261111T235900", "America/New_York", "11-08 23,11-09 23,11-10 23")]
+    [InlineData("DTSTART;VALUE=DATE:20261109", "20261111T000000", "Europe/Berlin", "11-09 00,11-10 00,11-11 00")]
+    // a time with a Z is in UTC, and one of an event without a zone is on the computer's clock
+    [InlineData("DTSTART;TZID=America/New_York:20261109T090000", "20261111T090000Z", "Europe/Berlin", "11-09 14,11-10 14")]
+    [InlineData("DTSTART:20261109T090000", "20261111T090000", "Europe/Berlin", "11-09 08,11-10 08,11-11 08")]
+    public void UntilWithoutAZIsOnTheClockOfTheEvent(string start, string until, string computer, string expected)
+    {
+        var events = Ics.Parse(Cal($"UID:u\n{start}\nRRULE:FREQ=DAILY;UNTIL={until}\nSUMMARY:Until"), From.AddDays(-1), To, TimeZoneInfo.FindSystemTimeZoneById(computer));
+        Assert.Equal(expected, string.Join(",", events.Select(e => Utc(e.Start).ToString("MM-dd HH", System.Globalization.CultureInfo.InvariantCulture))));
     }
 
     [Theory]

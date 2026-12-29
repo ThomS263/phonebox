@@ -36,6 +36,8 @@ public sealed partial class LyricsService : IDisposable
     public const string Host = "https://lrclib.net";
     internal const int CacheSize = 100;
     internal const int ServerMax = 300; // characters of the user's own server address
+    /// <summary>How many Traditional Chinese forms of the searches are tried at most for one track.</summary>
+    private const int TraditionalQueryLimit = 12;
     internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000;
     /// <summary>
     /// The pause after LRCLIB could not be reached at all (a timeout, a lost connection): shorter than after a refusal,
@@ -84,11 +86,22 @@ public sealed partial class LyricsService : IDisposable
         PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics")?.Bool("lookup") == true
         || PanelWidgets.Find(_config.Get(), deviceId, widget, "media")?.Bool("lyrics") == true;
 
+    /// <summary>
+    /// Whether the widget also asks for Traditional Chinese searches when the searches as the player named the track
+    /// find nothing: its own option (off by default), on top of the lookup being on.
+    /// </summary>
+    private bool TraditionalWanted(string? deviceId, string? widget) =>
+        PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics") is { } lyrics
+            ? lyrics.Bool("lookup") == true && lyrics.Bool("traditional") == true
+            : PanelWidgets.Find(_config.Get(), deviceId, widget, "media") is { } media
+              && media.Bool("lyrics") == true && media.Bool("traditional") == true;
+
     /// <summary>The lyrics of the track playing now (or paused), as the asking widget shows them.</summary>
     public async Task<LyricsResult> ForAsync(MediaSnapshot? media, string? deviceId, string? widget, CancellationToken ct)
     {
         // the user's own files come first, and need no lookup: a Synced lyrics widget may use them with LRCLIB off
         var lookup = Wanted(deviceId, widget);
+        var traditional = TraditionalWanted(deviceId, widget);
         var folder = LyricsFiles.Usable(_config.Get().Lyrics.Folder);
         if (!lookup && (folder is null || PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics") is null)) return new LyricsResult("off");
         if (media is null || string.IsNullOrWhiteSpace(media.Title)) return new LyricsResult("idle");
@@ -112,7 +125,7 @@ public sealed partial class LyricsService : IDisposable
         // an address that can't be used asks nobody: falling back to lrclib.net would tell it what the user kept from it
         if (ServerOf(_config.Get().Lyrics.Server) is not { } server) return new LyricsResult("error", title, artist);
         var seconds = media.DurMs > 0 ? (int)Math.Round(media.DurMs / 1000.0) : 0;
-        var key = KeyOf(server, title, artist, album, seconds, combined);
+        var key = KeyOf(server, title, artist, album, seconds, combined, traditional);
         Task<LyricsResult> task;
         lock (_gate)
         {
@@ -124,7 +137,7 @@ public sealed partial class LyricsService : IDisposable
             // its answer cached (LookUp caches before it completes), and that answer has expired since: start a new one.
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => LookUp(server, title, artist, album, seconds, combined));
+                running = Task.Run(() => LookUp(server, title, artist, album, seconds, combined, traditional));
                 _pending[key] = running;
                 // forgotten once it is done (only this lookup: a newer one for the same song stays)
                 _ = running.ContinueWith(done =>
@@ -140,18 +153,18 @@ public sealed partial class LyricsService : IDisposable
         return result with { Title = title, Artist = artist };
     }
 
-    private async Task<LyricsResult> LookUp(string server, string title, string artist, string album, int seconds, string? combined = null)
+    private async Task<LyricsResult> LookUp(string server, string title, string artist, string album, int seconds, string? combined, bool traditional)
     {
         LyricsResult result;
         long keep;
         // LRCLIB failed a moment ago: no request until the back-off is over; the song is asked again after it
-        if (PausedFor(server) is > 0 and var quiet) return Remember(server, title, artist, album, seconds, new LyricsResult("error"), quiet, combined);
+        if (PausedFor(server) is > 0 and var quiet) return Remember(server, title, artist, album, seconds, new LyricsResult("error"), quiet, combined, traditional);
         try
         {
             // set when a search failed (or a back-off began) after a match was found: that match is the answer, but the
             // failures in a row keep counting, so the next one waits longer
             var failed = new StrongBox<bool>();
-            result = await Fetch(server, title, artist, album, seconds, combined, failed);
+            result = await Fetch(server, title, artist, album, seconds, combined, traditional, failed);
             keep = result.Status switch { "ok" => 6 * 3600_000L, "off" => 0, _ => 30 * 60_000L };
             if (server != Host) result = result with { Source = "server" };
             if (!failed.Value) lock (_gate) if (_pauses.TryGetValue(server, out var p)) _pauses[server] = (0, p.QuietUntil); // a pause another lookup began stands
@@ -169,7 +182,7 @@ public sealed partial class LyricsService : IDisposable
             result = new LyricsResult("error");
             keep = BackOff(server, ex);
         }
-        return Remember(server, title, artist, album, seconds, result, keep, combined);
+        return Remember(server, title, artist, album, seconds, result, keep, combined, traditional);
     }
 
     /// <summary>
@@ -232,12 +245,12 @@ public sealed partial class LyricsService : IDisposable
     /// whenever lyrics are asked for (and here), so memory holds only answers that would still be used.
     /// </summary>
     // the whole artist field (when it was split) belongs to the key: it is one more search, so a lookup without it is another
-    private static string KeyOf(string server, string title, string artist, string album, int seconds, string? combined) =>
-        server + '\n' + string.Join('\n', artist, title, album, seconds, combined ?? "").ToLowerInvariant();
+    private static string KeyOf(string server, string title, string artist, string album, int seconds, string? combined, bool traditional = false) =>
+        server + '\n' + string.Join('\n', artist, title, album, seconds, combined ?? "").ToLowerInvariant() + (traditional ? "\nzh-hant" : "");
 
-    private LyricsResult Remember(string server, string title, string artist, string album, int seconds, LyricsResult result, long keep, string? combined = null)
+    private LyricsResult Remember(string server, string title, string artist, string album, int seconds, LyricsResult result, long keep, string? combined = null, bool traditional = false)
     {
-        var key = KeyOf(server, title, artist, album, seconds, combined);
+        var key = KeyOf(server, title, artist, album, seconds, combined, traditional);
         lock (_gate)
         {
             var now = _clock();
@@ -250,7 +263,7 @@ public sealed partial class LyricsService : IDisposable
         return result;
     }
 
-    private async Task<LyricsResult> Fetch(string server, string title, string artist, string album, int seconds, string? combined, StrongBox<bool> failed)
+    private async Task<LyricsResult> Fetch(string server, string title, string artist, string album, int seconds, string? combined, bool traditional, StrongBox<bool> failed)
     {
         // the address was changed since this was asked for: nothing goes to the old one
         if (ServerOf(_config.Get().Lyrics.Server) != server) throw new LrclibPausedException(0);
@@ -294,8 +307,12 @@ public sealed partial class LyricsService : IDisposable
         // Each search first looks for a length within five seconds. A match only within twenty (a video's cut) is kept
         // while the later searches look for a closer one, so an earlier search's 15 s match no longer ends the lookup
         // before a later one's 3 s match.
+        // After the searches as the player named the track, their Traditional Chinese forms are tried, for LRCLIB
+        // entries whose titles or artists are in Traditional script while the player names them in Simplified.
         LyricsResult? wide = null;
-        foreach (var (queryTitle, queryArtist) in combined is null ? Queries(title, artist) : Queries(title, combined).Concat(Queries(title, artist)).Distinct())
+        var queries = (combined is null ? Queries(title, artist) : Queries(title, combined).Concat(Queries(title, artist)).Distinct()).ToList();
+        IEnumerable<(string Title, string Artist)> extra = traditional ? TraditionalQueries(queries) : [];
+        foreach (var (queryTitle, queryArtist) in queries.Concat(extra))
         {
             // the title alone is for when the artist's searches found nothing: it must not trade the artist's match for
             // another artist's song of the same name and length (with a split artist field it comes before the split
@@ -333,6 +350,26 @@ public sealed partial class LyricsService : IDisposable
             }
         }
         return wide ?? new LyricsResult("notfound");
+    }
+
+    /// <summary>
+    /// The same searches in Traditional Chinese, for LRCLIB entries whose titles or artists are in Traditional script
+    /// while the player names them in Simplified; at most <see cref="TraditionalQueryLimit"/> of them, after all the
+    /// original searches.
+    /// </summary>
+    private static IEnumerable<(string Title, string Artist)> TraditionalQueries(IReadOnlyList<(string Title, string Artist)> queries)
+    {
+        var seen = queries.ToHashSet();
+        var added = 0;
+        foreach (var (title, artist) in queries)
+        {
+            foreach (var pair in Chinese.Traditional(title, artist))
+            {
+                if (!seen.Add(pair)) continue;
+                yield return pair;
+                if (++added >= TraditionalQueryLimit) yield break;
+            }
+        }
     }
 
     /// <summary>

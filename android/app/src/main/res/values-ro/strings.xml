@@ -33,6 +33,8 @@
     <string name="bridge_send_too_large">Prea lung pentru a fi trimis (limita este 64 KiB)</string>
     <string name="bridge_notifications_switch">Afișează notificările pe Mac</string>
     <string name="bridge_notifications_help">Apelurile, mesajele și notificările aplicațiilor apar pe Mac cu textul lor. Alege aplicații individuale sau activează Toate aplicațiile. Activează și notificările telefonului în setările Punte cu telefonul de pe Mac.</string>
+    <string name="bridge_battery_switch">Partajează starea bateriei acestui telefon</string>
+    <string name="bridge_battery_help">Trimite nivelul bateriei și starea încărcării către computerul selectat pentru widgetul Bateriile dispozitivelor aproximativ din 15 în 15 minute.</string>
     <string name="bridge_media_switch">Afișează muzica telefonului în „În redare”</string>
     <string name="bridge_media_help">Melodia redată pe acest telefon apare în widgetul „În redare” când computerul nu redă nimic, iar butoanele widgetului o controlează. Nu părăsește niciodată telefonul. Necesită acces la notificări.</string>
     <string name="bridge_badges_switch">Afișează insigne de notificare în widgetul Aplicații</string>

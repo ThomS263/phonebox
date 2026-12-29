@@ -283,24 +283,22 @@ public sealed class ConfigStoreCacheTests : IDisposable
         Write(Night("01:11"), 1);
         var store = CachedStore();
         store.Get();
-        using var start = new ManualResetEventSlim();
-        using var saved = new ManualResetEventSlim();
-        var results = new AgentConfig[16];
-        var readers = Enumerable.Range(0, results.Length).Select(index => Task.Run(() =>
-        {
-            Assert.True(start.Wait(Patience));
-            Assert.True(saved.Wait(Patience));
-            results[index] = store.Get();
-        })).ToArray();
-        var writer = Task.Run(() =>
-        {
-            Assert.True(start.Wait(Patience));
-            try { Assert.Null(store.Save(Night("02:22"))); }
-            finally { saved.Set(); }
-        });
 
-        start.Set();
-        await Task.WhenAll(readers.Append(writer)).WaitAsync(Patience);
+        // Queue all readers before starting the save without blocking workers needed by the writer.
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = Task.Run(async () =>
+        {
+            await start.Task;
+            Assert.Null(store.Save(Night("02:22")));
+        });
+        var readers = Enumerable.Range(0, 16).Select(_ => Task.Run(async () =>
+        {
+            await writer;
+            return store.Get();
+        })).ToArray();
+
+        start.SetResult();
+        var results = await Task.WhenAll(readers).WaitAsync(Patience);
 
         Assert.All(results, config => Assert.Equal("02:22", config.Night.Start));
         Assert.All(results, config => Assert.Same(results[0], config));

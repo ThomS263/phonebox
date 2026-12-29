@@ -58,6 +58,16 @@ public sealed class ShTests
     }
 
     [Fact]
+    public void AToolsNoIsToldApartFromNoAnswer()
+    {
+        if (OsWindows) return; // only the X11 path asks this way
+        var no = Sh.RunKeepingResult(8000, CancellationToken.None, "/bin/sh", "-c", "echo no; exit 1");
+        Assert.Equal((1, "no\n"), (no!.ExitCode, no.Output));
+        Assert.Null(Sh.RunKeepingResult(300, CancellationToken.None, "/bin/sh", "-c", "exec /bin/sleep 5")); // out of time
+        Assert.Null(Sh.RunKeepingResult(8000, new CancellationToken(canceled: true), "/bin/sh", "-c", "exit 0"));
+    }
+
+    [Fact]
     public async Task ARunningToolIsStoppedWhenItsRunIsCancelled()
     {
         var path = Path.Combine(Path.GetTempPath(), "phonebox-sh-" + Guid.NewGuid().ToString("N"));

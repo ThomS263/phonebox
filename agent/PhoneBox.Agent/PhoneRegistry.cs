@@ -13,6 +13,8 @@ public sealed record PhoneSeen(string Id, string Model, long LastSeen, string Vi
 /// </summary>
 public static class PhoneRegistry
 {
+    internal static BridgeBatteries Batteries { get; } = new();
+    internal static string ModelFor(string id) => Seen.TryGetValue(id, out var phone) ? phone.Model : "Android phone";
     private static readonly ConcurrentDictionary<string, PhoneSeen> Seen = new();
     private static readonly ConcurrentDictionary<string, string?> Warned = new();
     private static readonly Lock WarningGate = new();
@@ -22,6 +24,7 @@ public static class PhoneRegistry
 
     public static bool Remove(string id)
     {
+        Batteries.Remove(id);
         var removed = Seen.TryRemove(id, out _);
         Warned.TryRemove(id, out _);
         return removed;

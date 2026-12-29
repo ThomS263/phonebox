@@ -655,7 +655,7 @@ public static partial class ClaudeHook
         return false;
     }
 
-    private static bool IsPathChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or '~' or '%';
+    internal static bool IsPathChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or '~' or '%';
 
     /// <summary>~/.claude/settings.json and the settings.json of each extra config folder that exists.</summary>
     internal static List<string> SettingsPaths(IEnumerable<ClaudeCredentialDir>? extra, string? defaultPath = null) =>

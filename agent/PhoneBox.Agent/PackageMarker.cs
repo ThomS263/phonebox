@@ -15,6 +15,7 @@ public static class PackageMarker
     public const string Unknown = "unknown";
 
     private const int MaxName = 32;
+    private const int MaxLine = 64;
 
     /// <summary>
     /// The package manager that installed this agent, <see cref="Unknown"/> when the marker names none that is usable, or
@@ -29,11 +30,15 @@ public static class PackageMarker
         if (!File.Exists(path)) return null;
         try
         {
-            // only the first line, and never more of it than a name can be: the file is not ours to trust
+            // only the first line, and never more of it than a short padded name can be: the file is not ours to trust;
+            // a line that does not end within the cap is rejected instead of trimming a truncated prefix
             using var reader = new StreamReader(path);
             var line = new StringBuilder();
-            for (var c = reader.Read(); c is not -1 and not '\n' && line.Length <= MaxName + 1; c = reader.Read())
+            for (var c = reader.Read(); c is not -1 and not '\n'; c = reader.Read())
+            {
+                if (line.Length >= MaxLine) return Unknown;
                 line.Append((char)c);
+            }
             return Name(line.ToString());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

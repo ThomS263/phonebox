@@ -145,7 +145,7 @@ fi
 if [ "$apk" = 1 ]; then
   adb="$(command -v adb || true)"
   [ -n "$adb" ] || { echo "adb not found (see the top of this script)" >&2; exit 1; }
-  built="$root/android/app/build/outputs/apk/release/app-release.apk"
+  built="$root/android/app/build/outputs/apk/github/release/app-github-release.apk"
   sources="$root/android/app/src"
   apkfile=""
   for candidate in "$root"/dist/PhoneBox-*.apk "$built"; do
@@ -155,7 +155,7 @@ if [ "$apk" = 1 ]; then
   done
   if [ -z "$apkfile" ] || { [ -d "$sources" ] && [ -n "$(find "$sources" -type f -newer "$apkfile" -print -quit)" ]; }; then
     echo "==> Building the APK (needs the Android SDK)"
-    (cd "$root/android" && chmod +x gradlew && ./gradlew assembleRelease --console=plain -q)
+    (cd "$root/android" && chmod +x gradlew && ./gradlew assembleGithubRelease --console=plain -q)
     apkfile="$built"
   fi
   echo "==> Installing $(basename "$apkfile") on the phone"

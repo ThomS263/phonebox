@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the APK from GitHub: the app's own update (AppUpdate), which Google Play doesn't allow, and Contacts, which the app
+     from Google Play does without. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The app's own update over the paired link, for a phone whose USB port only charges (#1274): only when the update
+         notice is tapped, with the APK the agent checked; Android asks the user to allow it and to confirm each install -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- one lookup of the number of a call that rings, to show the contact's name on the Mac (asked only when notifications are on) -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <application>
+        <!-- The package installer's answer for the app's own update (AppUpdate); only the installer's PendingIntent reaches it -->
+        <receiver android:name=".AppUpdate$Receiver" android:exported="false" />
+    </application>
+</manifest>

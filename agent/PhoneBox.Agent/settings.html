@@ -1425,6 +1425,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <label class="check" style="margin-bottom:12px"><input type="checkbox" data-bind="display.eInk"> <span data-i18n="s.display.eInk">E-ink screen</span></label>
         <label class="check" style="display:flex;margin:0 0 12px;margin-inline-start:26px"><input type="checkbox" id="eInkContrast" data-bind="display.eInkContrast"> <span data-i18n="s.display.eInkContrast">High contrast (White theme)</span></label>
         <label class="check" style="margin-bottom:12px"><input type="checkbox" data-bind="display.noShadows"> <span data-i18n="s.display.noShadows">Disable shadows</span></label>
+        <label class="check" style="margin-bottom:12px"><input type="checkbox" data-bind="display.thickSliders"> <span data-i18n="s.display.thickSliders">Thick sliders: a wide bar in place of the thin line, easier to hit on a small screen</span></label>
         <div class="field" style="max-width:420px">
           <label for="widgetFill"><span data-i18n="s.display.widgetFill">Widget background fill</span> <output id="widgetFillValue" for="widgetFill">100%</output></label>
           <input id="widgetFill" type="range" min="0" max="100" value="100" data-bind="display.widgetFill" data-type="int">
@@ -1509,7 +1510,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <select id="finishStyle" data-bind="display.finishStyle"><option value="banner" data-i18n="s.display.finishStyle.banner">Banner</option><option value="card" data-i18n="s.display.finishStyle.card">Full-screen card</option></select></div>
         <div class="field" style="max-width:420px"><label data-i18n="s.display.finishToastSec">How long the finished message stays (seconds)</label>
           <select data-bind="display.finishToastSec" data-type="int"><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option><option value="0" data-i18n="s.display.finishToastSec.tap">Until tapped</option></select></div>
-        <label class="check"><input type="checkbox" id="sessionTap" data-bind="display.sessionTap"> <span data-i18n="s.display.sessionTap">A tap on a session's message brings its window to the front on this computer (Windows, macOS)</span></label>
+        <label class="check"><input type="checkbox" id="sessionTap" data-bind="display.sessionTap"> <span data-i18n="s.display.sessionTap">A tap on a session's message brings its window to the front on this computer (Windows, macOS, Linux X11)</span></label>
         <div class="row tone-row"><label class="check"><input type="checkbox" data-bind="display.finishSound"> <span id="finishSoundLbl" data-i18n="s.display.finishSound">Sound when a session finishes</span></label>
           <select id="finishTone" data-bind="display.finishTone" aria-label="Tone" data-i18n-aria="s.display.tone" aria-describedby="finishSoundLbl"><option value="beeps" data-i18n="s.display.tone.beeps">Two beeps</option><option value="rising" data-i18n="s.display.tone.rising">Rising</option><option value="falling" data-i18n="s.display.tone.falling">Falling</option><option value="dingdong" data-i18n="s.display.tone.dingdong">Ding-dong</option><option value="bell" data-i18n="s.display.tone.bell">Soft bell</option></select>
           <button type="button" class="btn sm" id="finishTonePlay" aria-describedby="finishSoundLbl" onclick="playTone('finish')" data-i18n="s.display.tone.play">Play</button>
@@ -1640,7 +1641,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <label class="check"><input type="checkbox" data-bind="charge.reminderAutoDismiss"> <span data-i18n="s.battery.reminderAutoDismiss">Dismiss reminders after three seconds</span></label>
       </div>
 
-      <div class="card" data-status="batteries.corsair,batteries.sonix,batteries.vgn,batteries.logitech,batteries.linuxReceivers" data-area="device" id="deviceBatteriesCard">
+      <div class="card" data-status="batteries.corsair,batteries.sonix,batteries.vgn,batteries.logitech,batteries.steelSeries,batteries.linuxReceivers" data-area="device" id="deviceBatteriesCard">
         <h3 data-i18n="s.devBatteries.title">Device batteries</h3>
         <div id="windowsBatteries">
           <p class="hint" style="margin:0 0 12px" data-i18n="s.devBatteries.corsairHint">Show Corsair wireless headsets, mice and keyboards on the Device batteries widget (off by default). PhoneBox then asks their USB receiver, or the device on its cable, for the battery level and charging state. Nothing is changed on the device, and iCUE keeps working.</p>
@@ -1651,6 +1652,8 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <div class="row"><label class="switch"><input type="checkbox" data-bind="batteries.vgn" aria-labelledby="vgnBatteriesLabel"><span></span></label> <span id="vgnBatteriesLabel" data-i18n="s.devBatteries.vgn">Read VGN device batteries</span></div>
           <p class="hint" style="margin:0 0 12px" data-i18n="s.devBatteries.logitechHint">Show Logitech wireless mice, keyboards and headsets on the Device batteries widget (off by default). PhoneBox then asks their USB receiver, or the device on its cable, for the battery level and charging state. Nothing is changed on the device, and G HUB keeps working.</p>
           <div class="row"><label class="switch"><input type="checkbox" data-bind="batteries.logitech" aria-labelledby="logitechBatteriesLabel"><span></span></label> <span id="logitechBatteriesLabel" data-i18n="s.devBatteries.logitech">Read Logitech device batteries</span></div>
+          <p class="hint" style="margin:0 0 12px" data-i18n="s.devBatteries.steelSeriesHint">Show SteelSeries wireless mice, keyboards and headsets on the Device batteries widget (off by default). PhoneBox then asks SteelSeries GG on this computer for the battery level and charging state, so GG has to be running. Nothing is changed on the device.</p>
+          <div class="row"><label class="switch"><input type="checkbox" data-bind="batteries.steelSeries" aria-labelledby="steelSeriesBatteriesLabel"><span></span></label> <span id="steelSeriesBatteriesLabel" data-i18n="s.devBatteries.steelSeries">Read SteelSeries device batteries</span></div>
         </div>
         <div id="linuxBatteries" hidden>
           <p class="hint" style="margin:0 0 12px" data-i18n="s.devBatteries.linuxReceiversHint">Off by default. Sends status requests to the 2.4 GHz receivers for VXE R1, AULA F75 and GameSir Cyclone 2 (XInput). Requires read and write access to hidraw.</p>
@@ -1859,6 +1862,14 @@ codex</pre>
         <p class="hint" style="margin:4px 0 0" data-i18n="s.claude.timeoutReinstall">Each hook keeps the seconds it was installed with: after changing them, remove the hook and install it again.</p>
 
         <div class="row" style="margin:14px 0 8px"><b style="min-width:92px">WorkBuddy</b><button class="btn" id="workbuddyHookBtn" data-i18n="s.claude.installHook">Install hook</button><span class="hint" id="workbuddyHookState"></span></div>
+        <div class="field" style="max-width:320px;margin-bottom:10px"><label for="workBuddyPreset" data-i18n="s.workbuddy.preset">Preset tier</label>
+          <select id="workBuddyPreset">
+            <option value="none" data-i18n="s.workbuddy.preset.none">No preset — set each switch below</option>
+            <option value="watch" data-i18n="s.workbuddy.preset.watch">Watch only — sessions, today, progress, usage</option>
+            <option value="approve" data-i18n="s.workbuddy.preset.approve">Watch + approve — adds phone approvals and forms</option>
+            <option value="everything" data-i18n="s.workbuddy.preset.everything">Everything — also asks the phone only while you are away</option>
+            <option value="custom" data-i18n="s.workbuddy.preset.custom" hidden>Custom — switches no longer match the tier</option>
+          </select></div>
         <label class="check"><input type="checkbox" data-bind="workBuddy.phoneApprovals"> <span data-i18n="s.claude.askOnPhone">Ask on the phone</span></label>
         <label class="check"><input type="checkbox" data-bind="workBuddy.answerElicitations"> <span data-i18n="s.workbuddy.answerElicitations">Answer WorkBuddy's forms on the phone</span></label>
         <p class="hint" style="margin:-4px 0 0 28px" data-i18n="s.workbuddy.answerElicitationsHint">Both switches must be on; the hook is added to settings.json by hand.</p>
@@ -2087,6 +2098,7 @@ codex</pre>
       <div class="card" data-area="system">
         <h3 data-i18n="s.phones.title">Phones</h3>
         <p class="hint" style="margin:0 0 12px" data-i18n="s.phones.lead">Several phones (or a phone and a tablet) can use this computer at once, over USB or Wi-Fi. Give each one a name and choose the pages it shows; a phone shows all pages until you choose.</p>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.phones.notLock">This choice is about layout, not access: every connected phone can use everything PhoneBox offers its phones. Disconnect a phone you no longer trust. For a screen that others can reach, pair a browser as view only.</p>
         <div id="phoneList"><p class="hint" data-i18n="s.phones.empty">No phone has connected yet.</p></div>
         <div id="blockedPhoneList" style="margin-top:12px" hidden></div>
       </div>
@@ -2234,6 +2246,7 @@ codex</pre>
 <script src="../panel/locale-zz-lcd-retention.js"></script>
 <script src="../panel/locale-zz-version.js"></script>
 <script src="../panel/locale-zz-vibrate-wrap.js"></script>
+<script src="../panel/locale-zz-thick-sliders.js"></script>
 <script src="../panel/locale-zz-notify-speak.js"></script>
 <script src="../panel/locale-zz-hidden-outputs.js"></script>
 <script src="../panel/locale-zz-network-scale.js"></script>
@@ -2296,9 +2309,12 @@ codex</pre>
 <script src="../panel/locale-zz-phoneapps.js"></script>
 <script src="../panel/locale-zz-computernotifications.js"></script>
 <script src="../panel/locale-zz-wifiadb.js"></script>
+<script src="../panel/locale-zz-emergency-hold.js"></script>
+<script src="../panel/locale-zz-scrcpy.js"></script>
 <script src="../panel/locale-zz-kodi.js"></script>
 <script src="../panel/locale-zz-sonos.js"></script>
 <script src="../panel/locale-zz-notify-with.js"></script>
+<script src="../panel/locale-zz-obs-mixer-sources.js"></script>
 <script src="../panel/locale-zz-phonechoice.js"></script>
 <script src="../panel/locale-zz-tones.js"></script>
 <script src="../panel/locale-zz-appupdate.js"></script>
@@ -2405,10 +2421,12 @@ codex</pre>
 <script src="../panel/locale-zz-clock-card.js"></script>
 <script src="../panel/locale-zz-notify-sound-key.js"></script>
 <script src="../panel/locale-zz-eink-contrast.js"></script>
+<script src="../panel/locale-zz-calendar-open.js"></script>
 <script src="../panel/locale-zz-quota-active-hours.js"></script>
 <script src="../panel/locale-zz-battery-gauge.js"></script>
 <script src="../panel/locale-zz-jira.js"></script>
 <script src="../panel/locale-zz-linear.js"></script>
+<script src="../panel/locale-zz-steelseries.js"></script>
 <script src="../panel/i18n.js"></script>
 <script src="../panel/translation-notes.js"></script>
 <script src="../panel/appearance.js"></script>
@@ -2911,19 +2929,27 @@ function optVal(w, o) {
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
 }
 /**
- * An option can depend on a sibling's value (is / not) or on what's selected (includesAny: one of the choices picked
- * in a multi-choice list, or a single choice that is one of them).
+ * An option can depend on a sibling's value (is / not), on what's selected (includesAny: one of the choices picked
+ * in a multi-choice list, or a single choice that is one of them), or on the effective selection count (count, for
+ * built-in multi-choice options).
  */
 function optionShown(w, d, o, seen = new Set()) {
   if (o.os && osName !== o.os) return false;
   if (!o.showWhen) return true;
-  const { key, is, not, includesAny } = o.showWhen;
+  const { key, is, not, includesAny, count } = o.showWhen;
   const driver = d.options.find((x) => x.key === key);
   // an option hangs off a hidden one too: the card colours show only while the cards layout is chosen. A plugin's
   // options may name each other in a loop (a on b, b on a); the chain is followed once round, then only values count.
   seen.add(o.key);
   if (driver && !seen.has(driver.key) && !optionShown(w, d, driver, seen)) return false;
   const v = driver ? optVal(w, driver) : undefined;
+  if (count !== undefined) {
+    if (!Array.isArray(v)) return false;
+    const choices = Array.isArray(driver?.choices) ? new Set(driver.choices.map((c) => Array.isArray(c) ? c[0] : c)) : null;
+    const valid = choices ? v.filter((x) => choices.has(x)) : v;
+    const effective = valid.length ? valid.length : (Array.isArray(driver?.default) ? driver.default.length : 0);
+    return effective === count;
+  }
   if (includesAny) return Array.isArray(v) ? includesAny.some((choice) => v.includes(choice)) : includesAny.includes(v);
   if (is !== undefined) return v === is;
   return v !== not;
@@ -5887,6 +5913,14 @@ $('pluginRescan').onclick = rescanPlugins;
 
 // ---------------------------------------------------------------- phones
 let phonesSeen = [];
+let renderedPhonesAdb = new Map();
+function phoneAdbSnapshot(list) {
+  return new Map(list.map((p) => [p.id, !!p.adbConnected]));
+}
+function phoneAdbChanged(list) {
+  return list.length !== renderedPhonesAdb.size
+    || list.some((p) => renderedPhonesAdb.get(p.id) !== !!p.adbConnected);
+}
 async function loadPhones(renderList = true) {
   try { phonesSeen = await (await fetch('/api/phones')).json(); } catch (_) { return; }
   guidePhonesLoaded = true;
@@ -5896,7 +5930,7 @@ async function loadPhones(renderList = true) {
     automaticPreviewDeviceId = previewPhones[0]?.id ?? '';
   syncPreviewViewports();
   if ($('openPhoneMenu').hidden) renderOpenPhonePick();
-  if (renderList) renderPhones();
+  if (renderList || (phoneAdbChanged(phonesSeen) && !$('phoneList').contains(document.activeElement))) renderPhones();
   refreshGuide();
 }
 
@@ -5985,6 +6019,7 @@ function renderPhones() {
   cfg.phones ??= [];
   const ago = (ms) => { if (!ms) return tc('not seen since the agent started'); const s = (Date.now() - ms) / 1000; return s < 15 ? tc('connected now') : s < 3600 ? tcv('seen {n} min ago', { n: Math.round(s / 60) }) : tcv('seen {n} h ago', { n: Math.round(s / 3600) }); };
   const list = phonesSeen.length ? phonesSeen : [];
+  renderedPhonesAdb = phoneAdbSnapshot(list);
   if (!list.length) {
     $('phoneList').replaceChildren(h('p', { class: 'hint', 'data-i18n': 's.phones.empty' }, t('s.phones.empty')));
     renderBlockedPhones();
@@ -5997,12 +6032,22 @@ function renderPhones() {
     const all = !chosen?.length;
     const wvMajor = ph.webView ? ph.webView.split('/')[1]?.split(/[.-]/)[0] : '';
     const fid = (name) => `phone-${idx}-${String(ph.id).replace(/[^a-zA-Z0-9_-]/g, '_')}-${name}`;
+    const errText = mirrorErrors.get(ph.id) || '';
+    const canMirror = scrcpyAvailable && ph.adbConnected;
+    const mirrorErr = canMirror || errText
+      ? h('p', { class: 'hint', role: 'status', 'aria-live': 'polite', 'data-mirror-err': ph.id, style: { margin: '6px 0 0', color: 'var(--warn)' }, hidden: !errText }, errText)
+      : null;
+    const mirrorBtn = canMirror
+      ? h('button', { type: 'button', class: 'btn sm', 'data-role': 'mirror', 'data-mirror-id': ph.id, disabled: mirrorPending.has(ph.id), onclick: (e) => mirrorWithScrcpy(ph.id, mirrorErr, e.currentTarget) }, t('s.conn.mirrorScrcpy'))
+      : null;
     return h('div', { class: 'phone-row' },
       h('div', { class: 'row' },
         h('input', { type: 'text', value: conf?.name || '', placeholder: ph.model || 'Phone', style: { maxWidth: '220px' }, oninput: (e) => { entry(ph.id).name = e.target.value; changed(); } }),
         h('span', { class: 'hint' }, `${ph.model || tc('Android device')} · ${ago(ph.lastSeen)}${ph.via ? tc(' over ') + ph.via : ''}${wvMajor ? ' · WebView ' + wvMajor : ''}`),
         ph.appVersion ? h('span', { class: 'hint', 'data-field': 'appVersion' }, t('s.phones.appVersion', { version: ph.appVersion })) : null,
-        h('button', { type: 'button', class: 'btn sm', style: { marginLeft: 'auto' }, onclick: (e) => setPhoneBlocked(ph.id, true, e.currentTarget) }, t('s.phones.disconnect'))),
+        mirrorBtn ? h('span', { class: 'row', style: { marginLeft: 'auto', gap: '8px' } }, mirrorBtn, h('button', { type: 'button', class: 'btn sm', onclick: (e) => setPhoneBlocked(ph.id, true, e.currentTarget) }, t('s.phones.disconnect')))
+          : h('button', { type: 'button', class: 'btn sm', style: { marginLeft: 'auto' }, onclick: (e) => setPhoneBlocked(ph.id, true, e.currentTarget) }, t('s.phones.disconnect'))),
+      mirrorErr,
       ph.webviewProblem ? h('p', { class: 'hint', style: { margin: '6px 0 0', color: 'var(--warn)' } }, icon('warn', 'm'), ph.webviewProblem) : null,
       h('label', { class: 'check', style: { marginTop: '8px' } },
         h('input', { type: 'checkbox', checked: all, onchange: (e) => { entry(ph.id).pages = e.target.checked ? null : cfg.pages.filter((p) => !p.subPage).map((p) => p.id).filter(Boolean); changed(); renderPhones(); } }),
@@ -6271,6 +6316,49 @@ async function wifiAdbQr() {
 // The remembered phones and how their automatic reconnect is doing (from /api/info). Each row: name, status, how it is
 // connected, its own switch, its USB / Wi-Fi choice, Disconnect and Forget. Built with text nodes only.
 const WIFI_ADB_STATES = ['connected', 'off', 'discovering', 'connecting', 'reconnecting', 'authFailed', 'identityMismatch'];
+let scrcpyAvailable = false;
+const mirrorPending = new Set();
+const mirrorErrors = new Map();
+function mirrorEl(statusEl, id) {
+  if (statusEl && statusEl.id === 'wifiAdbStatus') return statusEl;
+  const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : String(id).replace(/"/g, '\\"');
+  return $('phoneList').querySelector(`[data-mirror-err="${escaped}"]`) || (statusEl?.isConnected ? statusEl : null);
+}
+function mirrorBtnEl(btn, id) {
+  const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : String(id).replace(/"/g, '\\"');
+  return $('phoneList').querySelector(`[data-mirror-id="${escaped}"]`)
+    || $('wifiAdbPhones').querySelector(`[data-hw="${escaped}"][data-role="mirror"]`)
+    || (btn?.isConnected ? btn : null);
+}
+async function mirrorWithScrcpy(id, statusEl, btn) {
+  const liveStatus = () => mirrorEl(statusEl, id);
+  const liveBtn = () => mirrorBtnEl(btn, id);
+  const setStatus = (el, msg) => {
+    if (!el) return;
+    el.textContent = msg;
+    if (el.id !== 'wifiAdbStatus') el.hidden = !msg;
+  };
+  mirrorPending.add(id);
+  mirrorErrors.delete(id);
+  setStatus(liveStatus(), '');
+  if (liveBtn()) liveBtn().disabled = true;
+  try {
+    const r = await fetch('/api/adb/mirror', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      const msg = j.errorKind === 'failed' && j.error ? j.error : t('s.conn.mirrorErr.' + (j.errorKind === 'missing' || j.errorKind === 'unknown' ? j.errorKind : 'failed'));
+      if (!statusEl || statusEl.id !== 'wifiAdbStatus') mirrorErrors.set(id, msg);
+      setStatus(liveStatus(), msg);
+    }
+  } catch {
+    const msg = t('s.conn.mirrorErr.failed');
+    if (!statusEl || statusEl.id !== 'wifiAdbStatus') mirrorErrors.set(id, msg);
+    setStatus(liveStatus(), msg);
+  } finally {
+    mirrorPending.delete(id);
+    if (liveBtn()) liveBtn().disabled = false;
+  }
+}
 async function wifiAdbPhoneAction(action, body) {
   // the line shows this action's result: an earlier one's error is gone as soon as another action starts
   const status = $('wifiAdbStatus');
@@ -6309,10 +6397,13 @@ function renderWifiAdbPhones(info) {
     disconnect.onclick = () => wifiAdbPhoneAction('disconnect', { hwSerial: p.hwSerial });
     const forget = h('button', { class: 'btn sm', type: 'button', 'data-hw': p.hwSerial, 'data-role': 'forget' }, t('s.conn.wifiForget'));
     forget.onclick = () => wifiAdbPhoneAction('forget', { hwSerial: p.hwSerial });
+    const mirror = scrcpyAvailable && state === 'connected' && p.hwSerial
+      ? h('button', { class: 'btn sm', type: 'button', 'data-hw': p.hwSerial, 'data-role': 'mirror', disabled: mirrorPending.has(p.hwSerial), onclick: (e) => mirrorWithScrcpy(p.hwSerial, $('wifiAdbStatus'), e.currentTarget) }, t('s.conn.mirrorScrcpy'))
+      : null;
     return h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap;margin:6px 0' },
       h('b', {}, p.name || p.hwSerial), h('span', { class: 'hint' }, p.hwSerial + ' · ' + p.endpoint), pill,
       h('span', { class: 'row', style: 'gap:6px;font-size:13px' }, h('label', { class: 'switch' }, toggle, h('span')), h('span', {}, t('s.conn.wifiPhoneAuto'))),
-      prefer, disconnect, forget);
+      prefer, mirror, disconnect, forget);
   }));
   if (keep) {
     const again = [...box.querySelectorAll('[data-hw]')].find((el) => el.dataset.hw === keep.hw && el.dataset.role === keep.role);
@@ -10442,6 +10533,7 @@ function bindForm() {
       changed();
     };
   });
+  bindWorkBuddyPreset();
   bindCodexBar();
   renderMqtt();
   renderKlipper();
@@ -10484,6 +10576,59 @@ function bindForm() {
   renderTones();
   renderPhotoSource();
   $('nbv').textContent = Math.round(cfg.night.brightness * 100) + '%';
+}
+
+// The WorkBuddy preset tiers: one pick writes every switch a tier covers (including off), so
+// "I turned on WorkBuddy" cannot leave a switch off. The pick itself is never stored — only the
+// switches are written, and the pick is derived from them on every load: the tier whose
+// switches are all exactly as set, otherwise "custom".
+// AlwaysAllow and ShareSessionTitles are never touched by any tier — they are set by hand only.
+const WORKBUDDY_PRESET_SWITCHES = ['phoneApprovals', 'answerElicitations', 'onlyWhenAway', 'sessions', 'showProgress', 'showToday', 'showUsage'];
+const WORKBUDDY_TIERS = {
+  watch: { sessions: true, showToday: true, showProgress: true, showUsage: true },
+  approve: { sessions: true, showToday: true, showProgress: true, showUsage: true, phoneApprovals: true, answerElicitations: true },
+  everything: { sessions: true, showToday: true, showProgress: true, showUsage: true, phoneApprovals: true, answerElicitations: true, onlyWhenAway: true },
+};
+function workBuddyTierMatches(tier) {
+  const want = WORKBUDDY_TIERS[tier];
+  return WORKBUDDY_PRESET_SWITCHES.every((k) => (cfg.workBuddy[k] === true) === (want[k] === true));
+}
+function workBuddyPresetValue() {
+  // derive the pick from the switches alone — no stored preset field
+  const allOff = WORKBUDDY_PRESET_SWITCHES.every((k) => !cfg.workBuddy[k]);
+  if (allOff) return 'none';
+  for (const t of ['everything', 'approve', 'watch']) if (workBuddyTierMatches(t)) return t;
+  return 'custom';
+}
+function bindWorkBuddyPreset() {
+  const sel = $('workBuddyPreset');
+  if (!sel) return;
+  const custom = sel.querySelector('option[value="custom"]');
+  const sync = () => {
+    const v = workBuddyPresetValue();
+    sel.value = v;
+    custom.hidden = v !== 'custom';
+  };
+  sel.onchange = () => {
+    const tier = sel.value;
+    if (tier === 'custom' || tier === 'none') { sync(); changed(); return; }
+    // write every switch the tier covers — both on and off — so switching from "everything"
+    // to "watch" turns off phoneApprovals, answerElicitations and onlyWhenAway
+    for (const k of WORKBUDDY_PRESET_SWITCHES) cfg.workBuddy[k] = WORKBUDDY_TIERS[tier][k] === true;
+    // the checkboxes are bound by data-bind: refresh them from the config
+    document.querySelectorAll('[data-bind^="workBuddy."]').forEach((el) => {
+      if (el.type === 'checkbox') el.checked = !!getPath(cfg, el.dataset.bind);
+    });
+    sync(); changed();
+  };
+  // the pick is re-derived on every switch edit: it shows the tier the
+  // switches match, or "custom" when they no longer fit any tier
+  document.querySelectorAll('[data-bind^="workBuddy."]').forEach((el) => {
+    if (el.type !== 'checkbox') return;
+    const prev = el.onchange;
+    el.onchange = (e) => { prev && prev.call(el, e); sync(); };
+  });
+  sync();
 }
 
 function bindCodexBar() {
@@ -10839,6 +10984,9 @@ async function loadInfo() {
     $('appMissing').hidden = !(i.appMissing && i.appMissing.length);
     $('usbProblem').hidden = !i.usbProblem;
     $('usbProblem').replaceChildren(...(i.usbProblem ? [icon('warn', 'm'), i.usbProblem] : []));
+    const scrcpyWas = scrcpyAvailable;
+    scrcpyAvailable = !!i.scrcpy;
+    if (scrcpyWas !== scrcpyAvailable && phonesSeen.length) renderPhones();
     renderWifiAdbPhones(i.wifiAdb);
     $('adbUnauthorized').hidden = !i.unauthorized?.length;
     $('adbUnauthorized').replaceChildren(...(i.unauthorized?.length ? [icon('warn', 'm'), t('s.conn.unauthorized', { serials: i.unauthorized.join(', ') })] : []));
@@ -11854,7 +12002,7 @@ function renderUpdate(u) {
   const line = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
   $('updInfo').replaceChildren(
     ...line(t('s.adv.agent'), s.agentVersion + (s.agentUpdate ? ` → ${s.latest}` : ' ' + t('s.adv.upToDate')) + (u.installed || u.managedBy ? '' : ' · ' + t('s.adv.notInstalledCopy'))),
-    ...line(t('s.adv.phoneApp'), s.appVersion ? s.appVersion + (s.appUpdate ? ` → ${s.latest} ` + t('s.adv.needsUsb') : ' ' + t('s.adv.upToDate')) : t('s.adv.notSeenYet')),
+    ...line(t('s.adv.phoneApp'), s.appVersion ? s.appVersion + (s.appFromPlay ? ' · ' + t('s.adv.fromPlay') : s.appUpdate ? ` → ${s.latest} ` + t('s.adv.needsUsb') : ' ' + t('s.adv.upToDate')) : t('s.adv.notSeenYet')),
     ...line(t('s.adv.latestRelease'), s.latest ? s.latest : '—'),
     ...line(t('s.adv.lastCheck'), s.lastCheck ? new Date(s.lastCheck).toLocaleString() : t('s.adv.notYet')));
   // a copy outside the installed folder never updates itself (the line above says so): no button that does nothing (#497)

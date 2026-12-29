@@ -478,6 +478,20 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
         val method = if (body == null) "GET" else "POST"
         val path = if (body == null) "/api/config" else "/api/bridge/notification"
         val contentType = if (body == null) null else "application/json"
+        return requestBridge(target, method, path, body, contentType)
+    }
+
+    // Resolve credentials afresh for a queued clear, but never substitute another paired computer.
+    internal fun batteryTarget(identity: String): NotificationTarget? {
+        val paired = pcs.firstOrNull { it.id == identity }
+        val usb = UsbKey.pin(context)?.takeIf { it == identity }
+        return if (paired == null && usb == null) null else NotificationTarget(paired, usb)
+    }
+
+    internal fun reportBattery(target: NotificationTarget, body: String) =
+        requestBridge(target, "POST", "/api/bridge/battery", body.toByteArray(Charsets.UTF_8), "application/json")
+
+    private fun requestBridge(target: NotificationTarget, method: String, path: String, body: ByteArray?, contentType: String?): Reply {
         val wired = target.usbPin?.let { usb(method, path, 4000, body, contentType, pin = it) }
         if (wired != null) return wired
         val wireless = target.paired?.let { wifi(method, path, 4000, body, contentType, target = it) }
@@ -727,6 +741,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
         c.instanceFollowRedirects = false
         c.requestMethod = method
         c.setRequestProperty("X-PhoneBox-App", appVersion) // lets the agent offer updates
+        if (BuildConfig.FROM_PLAY) c.setRequestProperty("X-PhoneBox-Store", "play") // the agent leaves those to Google Play
         c.setRequestProperty("X-PhoneBox-Device", deviceId)
         c.setRequestProperty("X-PhoneBox-Model", deviceModel)
         if (webViewInfo.isNotEmpty()) c.setRequestProperty("X-PhoneBox-WebView", webViewInfo)

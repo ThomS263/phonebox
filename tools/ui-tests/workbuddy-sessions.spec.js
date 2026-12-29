@@ -97,7 +97,7 @@ test('the heartbeat age is counted on the computer\'s clock, not the phone\'s', 
     emit('work');
   });
   await page.locator('button.sess').click();
-  const age = parseInt(await page.locator('.wb-check-row').nth(2).locator('strong').textContent(), 10);
+  const age = parseInt(await page.locator('.wb-check-row').nth(3).locator('strong').textContent(), 10);
   expect(age).toBeGreaterThanOrEqual(10);
   expect(age).toBeLessThan(15);
 });
@@ -107,10 +107,11 @@ test('the WorkBuddy check keeps counting the heartbeat while it is open and repo
   await setWork(page, [{ name: 'live', status: 'busy', beatAgo: 5_000 }]);
   await page.locator('button.sess').click();
   const rows = page.locator('.wb-check-row');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(5);
   await expect(rows.nth(0).locator('strong')).toHaveText('installed');
   await expect(rows.nth(1).locator('strong')).toHaveText('off');
-  const beat = rows.nth(2).locator('strong');
+  await expect(rows.nth(2).locator('strong')).toHaveText('unknown');
+  const beat = rows.nth(3).locator('strong');
   await expect(beat).toHaveText(/^\d+s ago$/);
   const first = parseInt(await beat.textContent(), 10);
   await expect.poll(async () => parseInt(await beat.textContent(), 10), { timeout: 5000 }).toBeGreaterThanOrEqual(first + 2);
@@ -125,7 +126,7 @@ test('a WorkBuddy file with no time at all reads unknown, not stale', async ({ p
   await load(page);
   await setWork(page, [{ name: 'blank', status: 'busy', beatAgo: 0, noTime: true }]);
   await page.locator('button.sess').click();
-  const beat = page.locator('.wb-check-row').nth(2).locator('strong');
+  const beat = page.locator('.wb-check-row').nth(3).locator('strong');
   await expect(beat).toHaveText('unknown');
   await expect(beat).toHaveClass(/wb-unknown/);
 });
@@ -135,7 +136,7 @@ test('a "recent" judgment from a frame that stopped updating shows the age once 
   // the last frame said recent, but its heartbeat is already past the window: the feed went quiet after it
   await setWork(page, [{ name: 'frozen', status: 'busy', beatAgo: 95_000, recent: true }]);
   await page.locator('button.sess').click();
-  const beat = page.locator('.wb-check-row').nth(2).locator('strong');
+  const beat = page.locator('.wb-check-row').nth(3).locator('strong');
   await expect(beat).toHaveText(/^1m ago$/);
   await expect(beat).not.toHaveClass(/wb-unknown/);
 });

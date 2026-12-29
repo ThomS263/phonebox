@@ -650,6 +650,7 @@ public sealed class BrowserPanelUnitTests
     [InlineData("/api/pair/claim")]
     [InlineData("/api/wake/macs")]
     [InlineData("/api/bridge/clipboard")]
+    [InlineData("/api/bridge/battery")]
     [InlineData("/api/bridge/stream")]
     [InlineData("/api/bridge/notification")]
     [InlineData("/api/trackpad")]

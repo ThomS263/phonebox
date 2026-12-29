@@ -7,6 +7,10 @@
 4. Commit the reviewed scope, push `main`, and wait for the build and Pages workflows to pass.
 5. Run the **release** workflow on that commit. Use a draft for artifact review, or publish after the gates pass.
 
+For Google Play, build the `play` flavour with the same signing key: `./gradlew bundlePlayRelease` in `android` writes
+`app/build/outputs/bundle/playRelease/app-play-release.aab`. The release workflow neither builds nor uploads it. In Play App Signing,
+choose to use your own key and give it the one the GitHub APK is signed with: with a key made by Google, neither app installs over the other.
+
 The release workflow reuses the build checks, then tests and smoke-runs the agent on native Windows x64/ARM64,
 Linux x64/ARM64, and macOS ARM64/Intel runners. It builds the signed APK, signs the macOS agent with PhoneBox's own certificate, creates
 provenance attestations and SHA-256 checksums, and publishes the release notes from the changelog.
@@ -38,7 +42,12 @@ checked against the SHA-256 its release published: to bump it, change `NFPM_VERS
 installs the `.deb` on the runner, starts its agent (which must report `managedBy: deb`) and removes it. The packages ship
 the `packaged` marker, so their agent never updates itself; they are in `SHA256SUMS-<version>.txt` and the attestation.
 
-Published releases update the Scoop bucket and generate winget manifests in a follow-up commit.
+Published releases update the Scoop bucket and the Homebrew cask and generate winget manifests in a follow-up commit.
+A draft published later from its release page runs no workflow, and a run that stops after creating the release cannot
+be resumed (a rerun fails on the release that already exists, a new run refuses a version already tagged). Either way
+all three stay at the previous version until they are committed by hand from the release's `SHA256SUMS-<version>.txt`:
+`packaging/homebrew/make-cask.py` prints the cask, `packaging/winget/make-manifests.py` writes the manifests, and the
+version, URL and hash of `bucket/phonebox.json` are edited directly.
 Winget manifests are prepared for submission; generation alone does not mean the package is accepted into winget-pkgs.
 
 An agent running from `PhoneBox.app` updates itself from the release's DMG (`UpdateService.UpdateBundleAsync`): it downloads

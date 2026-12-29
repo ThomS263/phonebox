@@ -96,9 +96,9 @@ public sealed partial class AppCatalog
     private IEnumerable<WindowsShellApp> ReadWindowsApps(IWindowsAppsShell? shell) =>
         (shell ?? WindowsAppsShell.Instance).Discover();
 
-    private byte[]? WindowsIcon(AppEntry app)
+    private byte[]? WindowsIcon(AppEntry app, bool media)
     {
-        try { return (WindowsShell ?? WindowsAppsShell.Instance).Icon(app.Path); }
+        try { return (WindowsShell ?? (media ? WindowsAppsShell.Media : WindowsAppsShell.Instance)).Icon(app.Path); }
         catch (TimeoutException)
         {
             LogDiscoveryFailure("icon_timeout");
@@ -118,15 +118,16 @@ public sealed partial class AppCatalog
     }
 #else
     private IEnumerable<WindowsShellApp> ReadWindowsApps(IWindowsAppsShell? shell) => [];
-    private byte[]? WindowsIcon(AppEntry app) => null;
+    private byte[]? WindowsIcon(AppEntry app, bool media) => null;
     private bool LaunchWindowsApp(string appUserModelId, CancellationToken ct) => false;
 #endif
 }
 
 #if WINDOWS
-internal sealed class WindowsAppsShell : IWindowsAppsShell
+internal sealed class WindowsAppsShell(StaWorker worker) : IWindowsAppsShell
 {
-    internal static readonly WindowsAppsShell Instance = new();
+    internal static readonly WindowsAppsShell Instance = new(StaWorker.Catalog);
+    internal static readonly WindowsAppsShell Media = new(StaWorker.Media);
 
     public IReadOnlyList<WindowsShellApp> Discover() =>
         StaInvoke(() => EnumerateApps()) as IReadOnlyList<WindowsShellApp> ?? [];
@@ -152,9 +153,9 @@ internal sealed class WindowsAppsShell : IWindowsAppsShell
 
     internal static bool ValidIdentity(string? identity) => WindowsAppCatalog.ValidIdentity(identity);
 
-    private static object StaInvoke(Func<object?> action)
+    private object StaInvoke(Func<object?> action)
     {
-        return StaWorker.Invoke(() =>
+        return worker.Invoke(() =>
         {
             bool initialized = false;
             try

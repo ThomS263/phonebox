@@ -17,17 +17,17 @@ public sealed record ProxmoxServerStatus(string Name, string Type, string State,
     IReadOnlyList<ProxmoxStorage>? Storages = null, ProxmoxTotals? Totals = null);
 
 /// <summary>
-/// The whole cluster's figures, before the lists are cut: the CPU of its busiest node and that node's name, and the sums of
-/// the memory and the space (of the nodes and storages that say both their use and their size), 0 when none does; and how many
-/// nodes and storages there are.
+/// The whole cluster's figures, before the lists are cut: the CPU of its busiest node, that node's name and number of CPUs, and the sums of
+/// the memory and the space (of the nodes and storages that say both their use and their size), 0 when none does; how many
+/// nodes and storages there are, and how many of the nodes are up.
 /// </summary>
-public sealed record ProxmoxTotals(int? Cpu, string? CpuNode, long Mem, long MemTotal, long Used, long Size, int Nodes, int Storages);
+public sealed record ProxmoxTotals(int? Cpu, string? CpuNode, long Mem, long MemTotal, long Used, long Size, int Nodes, int Storages, int NodesUp = 0, int? Cpus = null);
 
 /// <summary>
-/// A node: up, down, or neither known (null). Only a node that is up has figures: the CPU in percent, the memory in bytes,
+/// A node: up, down, or neither known (null). Only a node that is up has figures: the CPU in percent and how many CPUs, the memory in bytes,
 /// and its uptime as of <paramref name="UptimeAt"/> (unix ms, the agent's clock), so the phone counts on.
 /// </summary>
-public sealed record ProxmoxNode(string Name, bool? Up, int? Cpu, long? Mem, long? MemTotal, double? UptimeSec, long UptimeAt);
+public sealed record ProxmoxNode(string Name, bool? Up, int? Cpu, long? Mem, long? MemTotal, double? UptimeSec, long UptimeAt, int? Cpus = null);
 
 /// <summary>
 /// A virtual machine ("vm") or container ("ct"): its name, its node, and its state, RUNNING, PAUSED, STOPPED or UNKNOWN
@@ -66,7 +66,7 @@ internal static class ProxmoxReport
         var withMem = nodes.Where(n => n.Mem is not null && n.MemTotal is not null).ToList();
         var withSpace = storages.Where(s => s.Used is not null && s.Size is not null).ToList();
         var totals = new ProxmoxTotals(busiest?.Cpu, busiest?.Name, withMem.Sum(n => n.Mem!.Value), withMem.Sum(n => n.MemTotal!.Value),
-            withSpace.Sum(s => s.Used!.Value), withSpace.Sum(s => s.Size!.Value), nodes.Count, storages.Count);
+            withSpace.Sum(s => s.Used!.Value), withSpace.Sum(s => s.Size!.Value), nodes.Count, storages.Count, up.Count, busiest?.Cpus);
         return new ProxmoxAnswer(Cut(nodes, MaxNodes, n => n.Up switch { false => 0, null => 1, _ => 2 }), [.. guests.Take(MaxGuests)], guests.Count,
             guests.Count(g => g.State == "RUNNING"), Cut(storages, MaxStorages, s => s.Used is { } used && s.Size is { } size ? -(double)used / size : 0), totals, refused);
     }
@@ -83,7 +83,7 @@ internal static class ProxmoxReport
         if (Text(x, "node", 64) is not { } name) return null;
         bool? up = Text(x, "status", 16) switch { "online" => true, "offline" => false, _ => null };
         return up == true
-            ? new ProxmoxNode(name, up, Percent(x), Bytes(x, "mem"), Total(x, "maxmem"), Number(x, "uptime") is > 0 and var s ? s : null, now)
+            ? new ProxmoxNode(name, up, Percent(x), Bytes(x, "mem"), Total(x, "maxmem"), Number(x, "uptime") is > 0 and var s ? s : null, now, Number(x, "maxcpu") is >= 1 and <= 100_000 and var cpus ? (int)cpus : null)
             : new ProxmoxNode(name, up, null, null, null, null, now);
     }
 

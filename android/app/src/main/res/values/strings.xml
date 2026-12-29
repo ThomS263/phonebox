@@ -38,6 +38,8 @@
     <string name="bridge_send_too_large">Too long to send (the limit is 64 KiB)</string>
     <string name="bridge_notifications_switch">Show notifications on the Mac</string>
     <string name="bridge_notifications_help">Calls, messages and app notifications appear on the Mac with their text. Choose individual apps or turn on All apps. Turn on phone notifications in the Mac’s Phone bridge settings too.</string>
+    <string name="bridge_battery_switch">Share this phone’s battery</string>
+    <string name="bridge_battery_help">Send the level and charging status to the selected computer for its Device batteries widget, about every 15 minutes.</string>
     <string name="bridge_media_switch">Show the phone’s music in Now playing</string>
     <string name="bridge_media_help">The song playing on this phone appears in the Now playing widget when the computer plays nothing, and the widget’s buttons control it. It never leaves the phone. Needs notification access.</string>
     <string name="bridge_badges_switch">Show notification badges in the Apps widget</string>

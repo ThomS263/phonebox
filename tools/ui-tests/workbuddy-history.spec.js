@@ -213,8 +213,12 @@ test('a failed page keeps the rows already read and retries that same page', asy
   await expect(page.locator('.wb-hist-row')).toHaveCount(1); // page one survives the failure
   await expect(page.locator('.wb-history-body .empty')).toContainText('The computer did not answer');
   await expect(page.locator('.wb-history-more')).toHaveText('Retry');
+  // the next work frame repaints the rows: the note stays with its button
+  await page.evaluate(async () => (await import('/panel/main.js')).emit('work'));
+  await expect(page.locator('.wb-history-body .empty')).toContainText('The computer did not answer');
   await page.locator('.wb-history-more').click();
   await expect(page.locator('.wb-hist-row')).toHaveCount(2);
+  await expect(page.locator('.wb-history-body .empty')).toHaveCount(0);
   await expect(page.locator('.wb-history-more')).toHaveCount(0);
   const urls = await page.evaluate(() => window.__histUrls);
   expect(urls[2]).toContain('beforeMs=2000'); // retry used the same cursor as page two

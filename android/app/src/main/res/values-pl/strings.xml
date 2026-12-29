@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Brak odpowiedzi z Maca: tekst mógł dotrzeć. Sprawdź na Macu, zanim wyślesz go ponownie.</string>
     <string name="bridge_notifications_switch">Pokazuj powiadomienia na Macu</string>
     <string name="bridge_notifications_help">Połączenia, wiadomości i powiadomienia aplikacji pojawiają się na Macu wraz z tekstem. Wybierz poszczególne aplikacje lub włącz Wszystkie aplikacje. Włącz też powiadomienia z telefonu w ustawieniach mostu na Macu.</string>
+    <string name="bridge_battery_switch">Udostępniaj stan baterii tego telefonu</string>
+    <string name="bridge_battery_help">Wysyła poziom baterii i stan ładowania do wybranego komputera na potrzeby widżetu Baterie urządzeń mniej więcej co 15 minut.</string>
     <string name="bridge_media_switch">Pokazuj muzykę z telefonu w Teraz odtwarzane</string>
     <string name="bridge_media_help">Utwór odtwarzany na tym telefonie pojawia się w widżecie Teraz odtwarzane, gdy komputer nic nie gra, a przyciski widżetu nim sterują. Nigdy nie opuszcza telefonu. Wymaga dostępu do powiadomień.</string>
     <string name="bridge_badges_switch">Pokazuj plakietki powiadomień w widżecie Aplikacje</string>

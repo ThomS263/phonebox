@@ -241,6 +241,13 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
         var hw = _hwView;
         return _all.Where(s => AgentConfig.IsNetworkSerial(s) && hw.TryGetValue(s, out var h) && h == hwSerial).ToArray();
     }
+
+    /// <summary>All attached ADB serials (USB or Wi-Fi) known to belong to the phone with this hardware serial number.</summary>
+    internal string[] SerialsForHw(string hwSerial)
+    {
+        var hw = _hwView;
+        return _all.Where(s => hw.TryGetValue(s, out var h) && string.Equals(h, hwSerial, StringComparison.Ordinal)).ToArray();
+    }
     public event Action? StateChanged;
     private static readonly byte[] TrackDevicesRequest = "0012host:track-devices"u8.ToArray();
 
@@ -1626,7 +1633,7 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
         if (!_oldApp.Add(d)) return;
         log.LogWarning("{Device}: the PhoneBox app on the phone is too old for this agent's USB connection; update it from the settings page", d);
         // it can't report its version over USB any more, so the update check takes it from here
-        if (UsbLink.ParseVersionName(dump) is { } version) UpdateService.AppVersion ??= version;
+        if (UsbLink.ParseVersionName(dump) is { } version && !UpdateService.AppFromPlayOn(dump)) UpdateService.AppVersion ??= version;
     }
 
     private bool KeyAskedRecently(string d, long window) =>

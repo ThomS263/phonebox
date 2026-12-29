@@ -68,6 +68,7 @@ public sealed class BridgeConfigTests : IDisposable
         var json = JsonSerializer.Serialize(new ConfigStore(path).Get().ToPublic(), ConfigStore.WriteOpts);
         using var doc = JsonDocument.Parse(json);
         Assert.Equal(JsonValueKind.True, doc.RootElement.GetProperty("bridge").GetProperty("clipboard").ValueKind);
+        Assert.True(doc.RootElement.GetProperty("bridge").GetProperty("battery").GetBoolean());
     }
 
     [Fact]

@@ -39,6 +39,8 @@
     <string name="bridge_send_unknown">Pas de réponse du Mac : le texte est peut-être arrivé. Vérifiez sur le Mac avant de le renvoyer.</string>
     <string name="bridge_notifications_switch">Afficher les notifications sur le Mac</string>
     <string name="bridge_notifications_help">Les appels, les messages et les notifications d’applications s’affichent sur le Mac avec leur texte. Sélectionnez les applications une par une ou activez Toutes les applications. Activez aussi les notifications du téléphone dans les réglages du pont sur le Mac.</string>
+    <string name="bridge_battery_switch">Partager la batterie de ce téléphone</string>
+    <string name="bridge_battery_help">Envoie le niveau de batterie et l’état de charge à l’ordinateur sélectionné pour le widget Batteries des appareils toutes les 15 minutes environ.</string>
     <string name="bridge_media_switch">Afficher la musique du téléphone dans Lecture en cours</string>
     <string name="bridge_media_help">Le morceau qui joue sur ce téléphone s’affiche dans le widget Lecture en cours quand l’ordinateur ne lit rien, et les boutons du widget le contrôlent. Il ne quitte jamais le téléphone. Nécessite l’accès aux notifications.</string>
     <string name="bridge_badges_switch">Afficher les pastilles de notification dans le widget Applications</string>

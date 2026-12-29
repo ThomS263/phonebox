@@ -167,6 +167,14 @@ Swipe, tap the page dots or use the phone's volume keys to move between pages.
   scoop install main/adb phonebox/phonebox
   ```
 
+- **Homebrew (macOS):** the same `PhoneBox.app` as the `.dmg`; see the
+  [installation guide](docs/SETUP.md#other-ways-to-install) for its first start.
+
+  ```bash
+  brew tap ersinkoc/phonebox https://github.com/ersinkoc/phonebox
+  brew install --cask ersinkoc/phonebox/phonebox android-platform-tools
+  ```
+
 - **Linux packages:** a `.deb` (Debian, Ubuntu) and an `.rpm` (Fedora, openSUSE) for x64 and ARM64, and a `.tar.gz`
   that keeps the run bit, on every [release](https://github.com/ersinkoc/phonebox/releases/latest); see
   [Linux packages](docs/GUIDE.md#linux-packages-deb-and-rpm).
@@ -275,7 +283,7 @@ Read the [security details](docs/GUIDE.md#security--privacy). To report a vulner
 The agent uses **.NET 10**; the Android app uses **Kotlin and a WebView** with plain JavaScript widgets. The
 optional iOS app is SwiftUI + `WKWebView` and reuses the Android panel assets; see
 [ios/PhoneBox/README.md](ios/PhoneBox/README.md).
-For Android builds, install **JDK 17** and **Android SDK Platform 35** (the SDK the app is built with; the app itself
+For Android builds, install **JDK 17** and **Android SDK Platform 36** (the SDK the app is built with; the app itself
 runs on Android 5.0, API 21, and later).
 Preview the panel and editor from source with Python 3, using simulated data:
 

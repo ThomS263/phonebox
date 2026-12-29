@@ -100,6 +100,174 @@ public class SessionWindowTests
         Assert.Empty(Parents(99, chain));
     }
 
+    // procps: right-aligned numbers, the name without its folder and cut to 15 characters
+    private const string LinuxPs =
+        "   4210    4188       00:07 claude\n"
+        + "   4188    2950       12:30 bash\n"
+        + "   2950    1702  1-02:03:04 gnome-terminal-\n"
+        + "   1702       1  3-00:00:00 systemd\n";
+
+    [Fact]
+    public void ALinuxTerminalsWindowIsFoundFromItsServer()
+    {
+        var procs = ParsePs(LinuxPs, T);
+        Assert.Equal(new Proc(2950, "bash", T - new TimeSpan(0, 12, 30)), procs[4188]);
+        Assert.Equal(new Proc(1702, "gnome-terminal-", T - new TimeSpan(1, 2, 3, 4)), procs[2950]);
+        Assert.Equal([4210, 4188, 2950, 1702], Parents(4210, procs));
+        // xdotool lists back to front; a helper window without a desktop is left out
+        var windows = X11Windows(Fake(out _), [4210, 4188, 2950])!;
+        Assert.Equal([new(62914566, 2950, "notes\u001e2950\u001f999\u001fother"), new(62914570, 2950, "claude — ~/phonebox")], windows);
+        Assert.Equal(62914570, Find(4210, "phonebox", procs, windows)!.Value.Handle);
+        Assert.Equal(62914566, Find(4210, "gone", procs, windows)!.Value.Handle); // none names it: the front one
+    }
+
+    /// <summary>xdotool as on a gnome-terminal: the server (2950) has two windows and a hidden helper window.</summary>
+    private static Func<string[], ToolProcess.Result?> Fake(out List<string[]> calls)
+    {
+        var asked = calls = [];
+        return args =>
+        {
+            asked.Add(args);
+            return string.Join(' ', args) switch
+            {
+                "search --pid 2950" => Said("62914570\n62914566\n62914999\n"),
+                "get_desktop_for_window 62914570" or "get_desktop_for_window 62914566" => Said("0\n"),
+                "getwindowname 62914570" => Said("claude — ~/phonebox\n"),
+                // a title that looks like more records stays one title
+                "getwindowname 62914566" => Said("notes\u001e2950\u001f999\u001fother\n"),
+                "getwindowname 62914999" => Said("gnome-terminal-server\n"), // the helper window has a name too
+                _ => new(1, "", ""), // no window, or no desktop
+            };
+        };
+    }
+
+    private static ToolProcess.Result Said(string output) => new(0, output, "");
+
+    [Fact]
+    public void AWindowTitleNeverReachesXdotool()
+    {
+        var windows = X11Windows(Fake(out var calls), [4210, 2950])!;
+        Assert.DoesNotContain(windows, w => w.Handle == 999);
+        Assert.All(calls, args => Assert.All(args, a => Assert.Matches("^([a-z_-]+|[0-9]+)$", a)));
+        Assert.Equal(["search", "--pid", "4210"], calls[0]);
+    }
+
+    [Theory]
+    [InlineData("search --pid 4188")] // a parent without a window that didn't answer in time
+    [InlineData("get_desktop_for_window 62914570")]
+    [InlineData("getwindowname 62914566")]
+    public void AQuestionLeftUnansweredVoidsTheList(string silent)
+    {
+        var xdotool = Fake(out _);
+        Assert.Null(X11Windows(args => string.Join(' ', args) == silent ? null : xdotool(args), [4210, 4188, 2950]));
+    }
+
+    [Fact]
+    public void AWindowThatClosedMeanwhileIsLeftOut()
+    {
+        var xdotool = Fake(out _);
+        var windows = X11Windows(args => string.Join(' ', args) == "getwindowname 62914570" ? new(1, "", "") : xdotool(args), [2950])!;
+        Assert.Equal([62914566], windows.Select(w => (int)w.Handle));
+    }
+
+    [Fact]
+    public void TheWindowIdsOfXdotoolAreRead() =>
+        Assert.Equal([4194316u, 4294967295u], WindowIds("4194316\n\nabc\n-5\n0\n 4294967295 \n4294967296\n"));
+
+    [Fact]
+    public void ARaisedWindowCountsOnlyOnceItIsInFront()
+    {
+        var window = new Window(62914570, 2950, "claude — ~/phonebox");
+        var active = new Queue<string?>(["1\n", "62914566\n", "62914570\n"]);
+        var calls = new List<string>();
+        string? Xdotool(string[] args)
+        {
+            calls.Add(string.Join(' ', args));
+            return args[0] == "getactivewindow" ? active.Dequeue() : "";
+        }
+        // the window manager takes a moment
+        Assert.True(X11Raise(Xdotool, window, () => true));
+        Assert.Equal(["windowactivate 62914570", "getactivewindow", "getactivewindow", "getactivewindow"], calls);
+        // or never brings it: no success once the time is up
+        var looks = 0;
+        Assert.False(X11Raise(args => args[0] == "getactivewindow" ? "1" : "", window, () => ++looks < 3));
+        Assert.Equal(3, looks);
+        // a window that closed in between
+        calls.Clear();
+        Assert.False(X11Raise(args => { calls.Add(args[0]); return null; }, window, () => true));
+        Assert.Equal(["windowactivate"], calls);
+    }
+
+    [Theory]
+    [InlineData(":0", null, null, true)]
+    [InlineData(":0", "", "x11", true)]
+    [InlineData(":0", "wayland-0", "wayland", false)] // Xwayland's display under a Wayland session
+    [InlineData(":0", null, "wayland", false)] // the same, when the Wayland display wasn't passed on
+    [InlineData(null, "wayland-0", null, false)]
+    [InlineData("", null, null, false)]
+    [InlineData(null, null, null, false)]
+    public void OnlyAnX11SessionIsAskedThroughXdotool(string? display, string? wayland, string? type, bool x11) =>
+        Assert.Equal(x11, OnX11(name => name switch
+        {
+            "DISPLAY" => display, "WAYLAND_DISPLAY" => wayland, "XDG_SESSION_TYPE" => type, _ => null,
+        }));
+
+    /// <summary>Against a real X server with xdotool and xterm, only when asked: PHONEBOX_LIVE_X11=1.</summary>
+    [Fact]
+    public async Task ARealX11WindowComesToTheFront()
+    {
+        if (Environment.GetEnvironmentVariable("PHONEBOX_LIVE_X11") != "1" || !OperatingSystem.IsLinux()) return;
+        var project = "live" + Environment.ProcessId;
+        var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var running = new List<System.Diagnostics.Process>();
+        try
+        {
+            running.Add(System.Diagnostics.Process.Start("xterm", ["-T", "notes — " + project, "-e", "sleep", "60"])!);
+            var window = await WindowOf(running[0].Id);
+            running.Add(System.Diagnostics.Process.Start("xterm", ["-T", "other", "-e", "sleep", "60"])!);
+            await WindowOf(running[1].Id);
+            await Task.Delay(500);
+            Xdotool("windowminimize", window); // a minimized window comes up as well
+            await Task.Delay(500);
+            Assert.NotEqual(window, Xdotool("getactivewindow"));
+            // the session runs in the terminal: sleep, the child of xterm
+            var child = await ChildOf(running[0].Id);
+            var cfg = new AgentConfig();
+            cfg.Display.SessionTap = true;
+            AgentSession Session(long startedAt) => new("claude:live", "claude", "live", project, "idle", null, 0, startedAt, Pid: child);
+            // a session file ten minutes older than the process: its number went to another process
+            Assert.NotNull(Show(cfg, [Session(started - 600_000)], "claude:live"));
+            Assert.Null(Show(cfg, [Session(started)], "claude:live"));
+            await Task.Delay(500);
+            Assert.Equal(window, Xdotool("getactivewindow"));
+        }
+        finally
+        {
+            foreach (var p in running)
+            {
+                try { p.Kill(entireProcessTree: true); p.WaitForExit(5000); }
+                catch (Exception ex) when (ex is InvalidOperationException or AggregateException or System.ComponentModel.Win32Exception) { }
+                p.Dispose();
+            }
+        }
+    }
+
+    private static string? Xdotool(params string[] args) => Sh.RunWithTimeout(3000, "xdotool", args)?.Trim();
+
+    private static async Task<string> WindowOf(int pid)
+    {
+        for (var i = 0; i < 50; i++, await Task.Delay(100))
+            if (Xdotool("search", "--pid", pid.ToString())?.Split('\n')[0] is { Length: > 0 } window) return window;
+        throw new TimeoutException("xterm " + pid + " showed no window");
+    }
+
+    private static async Task<int> ChildOf(int parent)
+    {
+        for (var i = 0; i < 50; i++, await Task.Delay(100))
+            if (Sh.RunWithTimeout(2000, "ps", "-o", "pid=", "--ppid", parent.ToString())?.Trim() is { Length: > 0 } pid) return int.Parse(pid.Split('\n')[0]);
+        throw new TimeoutException("xterm started no child");
+    }
+
     [Fact]
     public void TheWindowsOfEachProcessAreCountedOnTheirOwn()
     {

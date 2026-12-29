@@ -33,6 +33,40 @@ test('a one-day agenda ends at local midnight when clocks spring forward', async
   await expect(agenda).not.toContainText('Early Monday');
 });
 
+test('a 31-day agenda shows events after two weeks and respects its own end date', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-10T19:00:00Z'));
+  await page.addInitScript(() => {
+    const config = JSON.stringify({
+      night: { enabled: false }, rules: [], shortcuts: [],
+      pages: [{ id: 'agenda-test', title: 'Agenda', widgets: [
+        { id: 'short', type: 'agenda', x: 0, y: 0, w: 6, h: 6, options: { days: 14 } },
+        { id: 'long', type: 'agenda', x: 6, y: 0, w: 6, h: 6, options: { days: 31 } },
+      ] }],
+    });
+    localStorage.setItem('cfg', config);
+    localStorage.setItem('pb-demo-config', config);
+  });
+  await page.goto('/panel/');
+  const agendas = page.locator('[data-id="agenda-test"] .w-agenda');
+  await expect(agendas).toHaveCount(2);
+  await page.evaluate(async () => {
+    const { D, emit } = await import('/panel/main.js');
+    const event = (title, start) => ({
+      title, start: Date.parse(start), end: Date.parse(start) + 30 * 60_000, calendar: 'Work',
+    });
+    D.calendar = { updated: Date.now(), events: [
+      event('In three weeks', '2026-03-31T14:00:00Z'),
+      event('Last day', '2026-04-10T03:30:00Z'),
+      event('Beyond 31 days', '2026-04-10T04:30:00Z'),
+    ] };
+    emit('calendar');
+  });
+  await expect(agendas.nth(0)).not.toContainText('In three weeks');
+  await expect(agendas.nth(1)).toContainText('In three weeks');
+  await expect(agendas.nth(1)).toContainText('Last day');
+  await expect(agendas.nth(1)).not.toContainText('Beyond 31 days');
+});
+
 test.describe('where the clocks change at midnight', () => {
   test.use({ timezoneId: 'America/Santiago' });
 
@@ -292,4 +326,46 @@ test('Agenda end time labels are available in all interface languages', async ({
   });
   expect(missing).toEqual([]);
   expect(english).toEqual(['Show end time for ongoing events', 'Now', 'until {time}']);
+});
+
+test('an agenda row opens its event on the computer only when the widget allows it', async ({ page }) => {
+  // a pinned clock keeps the demo's event ids stable between the list load and the tap
+  await page.clock.setFixedTime(new Date('2026-06-15T10:00:00Z'));
+  await page.addInitScript(() => { window.__pc = []; });
+  // the demo answers the endpoint in the page, so the recorder goes in front of it after it loads
+  const record = () => page.evaluate(() => {
+    const demoFetch = window.fetch;
+    window.fetch = (input, ...rest) => {
+      const u = String(input);
+      if (u.includes('/api/calendar/open')) window.__pc.push([(rest[0] && rest[0].method) || 'GET', u]);
+      return demoFetch(input, ...rest);
+    };
+  });
+  const config = (open) => JSON.stringify({
+    night: { enabled: false }, rules: [], shortcuts: [],
+    pages: [{ id: 'cal', title: 'Cal', enabled: true, widgets: [
+      { id: 'ag', type: 'agenda', x: 0, y: 0, w: 12, h: 6, options: { days: 7, open } },
+    ] }],
+  });
+  // off by default: no row is tappable and nothing is asked of the computer
+  await page.goto('/panel/style.css');
+  await page.evaluate((c) => { localStorage.clear(); localStorage.setItem('pb-demo-config', c); }, config(false));
+  await page.goto('/panel/');
+  await record();
+  await expect(page.locator('.w-agenda .ag-row').first()).toBeVisible();
+  await expect(page.locator('.w-agenda .ag-row.link')).toHaveCount(0);
+  await page.locator('.w-agenda .ag-row').first().click();
+  expect(await page.evaluate(() => window.__pc)).toEqual([]);
+  // the option on: the row carries the event's opaque id to the computer, and the agent can refuse a stale one
+  await page.evaluate((c) => localStorage.setItem('pb-demo-config', c), config(true));
+  await page.reload();
+  await record();
+  await expect(page.locator('.w-agenda .ag-row.link').first()).toBeVisible();
+  await page.locator('.w-agenda .ag-row.link').first().click();
+  await expect.poll(() => page.evaluate(() => window.__pc.length)).toBe(1);
+  const [method, url] = await page.evaluate(() => window.__pc[0]);
+  expect(method).toBe('POST');
+  // the id the demo serves for the first row is the one the tap sends
+  const served = await page.evaluate(async () => (await (await import('/panel/main.js')).api('/calendar')).events.filter((e) => e.canOpen).map((e) => e.id));
+  expect(served).toContain(new URL(url, 'http://x').searchParams.get('id'));
 });

@@ -17,11 +17,13 @@ public sealed class LyricsServiceTests : IDisposable
     public LyricsServiceTests() => Directory.CreateDirectory(_dir);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
 
-    private ConfigStore Config(string widget, bool lookup = true)
+    private ConfigStore Config(string widget, bool lookup = true, bool traditional = false)
     {
-        var path = Path.Combine(_dir, $"{widget}-{lookup}.json");
+        var path = Path.Combine(_dir, $"{widget}-{lookup}-{traditional}.json");
         var on = lookup ? "true" : "false";
-        File.WriteAllText(path, $$$"""{"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"w","type":"{{{widget}}}","x":0,"y":0,"w":6,"h":4,"options":{"lookup":{{{on}}}}}]}]}""");
+        var trad = traditional ? "true" : "false";
+        var key = widget == "media" ? "lyrics" : "lookup";
+        File.WriteAllText(path, $$$"""{"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"w","type":"{{{widget}}}","x":0,"y":0,"w":6,"h":4,"options":{"{{{key}}}":{{{on}}},"traditional":{{{trad}}}}}]}]}""");
         return new ConfigStore(path);
     }
 
@@ -328,6 +330,88 @@ public sealed class LyricsServiceTests : IDisposable
         Assert.Equal(noArtist.Count, noArtist.Distinct().Count());
         // an artist-only cleanup still falls back to the title alone when both artist-filtered searches miss
         Assert.Contains(("Song", ""), LyricsService.Queries("Song", "A/B"));
+    }
+
+    [Fact]
+    public async Task ASimplifiedTitleIsSearchedInTraditionalWhenLrclibHasOnlyThat()
+    {
+        // LRCLIB holds the song in Traditional script: the Simplified searches miss, then the Traditional form is tried
+        var lrclib = new Lrclib(req =>
+        {
+            var q = Uri.UnescapeDataString(req.RequestUri!.Query);
+            return q.Contains("track_name=頭髮", StringComparison.Ordinal) && q.Contains("artist_name=周杰倫", StringComparison.Ordinal)
+                ? Json(SearchHit)
+                : Json("[]");
+        });
+        using var lyrics = new LyricsService(Config("lyrics", traditional: true), NullLogger<LyricsService>.Instance, lrclib);
+        var result = await Ask(lyrics, Track("头发", "周杰伦"));
+        Assert.Equal("ok", result.Status);
+        Assert.Equal("头发", result.Title);
+        Assert.Equal("周杰伦", result.Artist);
+        Assert.Contains(lrclib.Asked, a => Uri.UnescapeDataString(a).Contains("track_name=頭髮"));
+        Assert.Contains(lrclib.Asked, a => Uri.UnescapeDataString(a).Contains("artist_name=周杰倫"));
+    }
+
+    [Fact]
+    public async Task TraditionalSearchesAreOffUntilTheWidgetTurnsThemOn()
+    {
+        // the option is off by default: the Simplified searches miss and nothing in Traditional is asked
+        var lrclib = new Lrclib(req =>
+        {
+            var q = Uri.UnescapeDataString(req.RequestUri!.Query);
+            return q.Contains("track_name=頭髮", StringComparison.Ordinal) ? Json(SearchHit) : Json("[]");
+        });
+        using var lyrics = new LyricsService(Config("lyrics"), NullLogger<LyricsService>.Instance, lrclib);
+        Assert.Equal("notfound", (await Ask(lyrics, Track("头发", "周杰伦"))).Status);
+        Assert.DoesNotContain(lrclib.Asked, a => Uri.UnescapeDataString(a).Contains("頭髮"));
+    }
+
+    [Fact]
+    public async Task TraditionalSearchesFollowTheMediaWidgetsOwnOptions()
+    {
+        var lrclib = new Lrclib(req =>
+        {
+            var q = Uri.UnescapeDataString(req.RequestUri!.Query);
+            return q.Contains("track_name=頭髮", StringComparison.Ordinal) ? Json(SearchHit) : Json("[]");
+        });
+        using var lyrics = new LyricsService(Config("media", traditional: true), NullLogger<LyricsService>.Instance, lrclib);
+        Assert.Equal("ok", (await Ask(lyrics, Track("头发", "周杰伦"))).Status);
+    }
+
+    [Fact]
+    public async Task ATraditionalAnswerDoesNotServeAWidgetWithTheOptionOff()
+    {
+        // the same song asked with the option on, then with it off: the cache key keeps them apart
+        var config = Path.Combine(_dir, "two-widgets.json");
+        File.WriteAllText(config, """{"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"on","type":"lyrics","x":0,"y":0,"w":6,"h":4,"options":{"lookup":true,"traditional":true}},{"id":"off","type":"lyrics","x":6,"y":0,"w":6,"h":4,"options":{"lookup":true,"traditional":false}}]}]}""");
+        var lrclib = new Lrclib(req =>
+        {
+            var q = Uri.UnescapeDataString(req.RequestUri!.Query);
+            return q.Contains("track_name=頭髮", StringComparison.Ordinal) ? Json(SearchHit) : Json("[]");
+        });
+        using var lyrics = new LyricsService(new ConfigStore(config), NullLogger<LyricsService>.Instance, lrclib);
+        Assert.Equal("ok", (await Ask(lyrics, Track("头发", "周杰伦"), "p/on")).Status);
+        Assert.Equal("notfound", (await Ask(lyrics, Track("头发", "周杰伦"), "p/off")).Status);
+    }
+
+    [Fact]
+    public void ChineseFormsCoverAmbiguousAndTaiwanCharacters()
+    {
+        Assert.Contains("頭髮", Chinese.Traditional("头发"));
+        Assert.Contains("後來", Chinese.Traditional("后来"));
+        Assert.Contains("裡面", Chinese.Traditional("里面"));
+        Assert.Contains("看著", Chinese.Traditional("看着"));
+        Assert.Equal(["Song"], Chinese.Traditional("Song"));
+    }
+
+    [Fact]
+    public async Task TraditionalFormsAreNotAskedForOtherLanguages()
+    {
+        // nothing in "Song" or "Artist" changes, so no extra request is made on a miss
+        var lrclib = new Lrclib(_ => Json("[]"));
+        using var lyrics = new LyricsService(Config("lyrics"), NullLogger<LyricsService>.Instance, lrclib);
+        Assert.Equal("notfound", (await Ask(lyrics, Track("Song", "Artist"))).Status);
+        Assert.Single(lrclib.Asked);
     }
 
     [Fact]

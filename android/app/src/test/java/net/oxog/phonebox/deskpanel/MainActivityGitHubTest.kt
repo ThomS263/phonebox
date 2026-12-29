@@ -48,6 +48,23 @@ class MainActivityGitHubTest {
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 
+    @Test
+    fun youtubeAcceptsOnlyVideoIdsAndBuildsTheWatchUrl() = withBridge { activity, bridge, key ->
+        val method = bridge.javaClass.getMethod("openYouTubeVideo", String::class.java, String::class.java)
+        assertTrue(method.isAnnotationPresent(JavascriptInterface::class.java))
+        val id = "aB3_-678901"
+        assertFalse(bridge.openYouTubeVideo("wrong", id))
+        for (invalid in listOf("", id.dropLast(1), id + "x", id + "\n", "https://youtu.be/$id", "aB3&-678901")) {
+            assertFalse(bridge.openYouTubeVideo(key, invalid))
+        }
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertTrue(bridge.openYouTubeVideo(key, id))
+        val intent = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE))
+        assertEquals("https://www.youtube.com/watch?v=$id", intent.dataString)
+    }
+
     private fun withBridge(check: (MainActivity, MainActivity.Bridge, String) -> Unit) {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {

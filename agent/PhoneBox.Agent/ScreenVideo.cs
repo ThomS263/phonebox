@@ -169,11 +169,12 @@ public sealed class ScreenVideo(ConfigStore config, CameraFeeds cameras, ILogger
             }
             // an unplugged display shows the whole desktop, like the pictures do
             var shown = DisplayLayout.Area(display);
+            var visible = shown ?? DisplayLayout.Area(0);
             var area = display > 0 ? shown : null;
             var output = area is { } a ? DisplayLayout.CaptureOutput(a) : null;
             // a display moved or unplugged ends the stream too: taps are read on the layout of now, the next stream shows it
-            bool MayShow() => Allowed(deviceId, widgetKey, route).Status == 200 && stillAuthorized() && DisplayLayout.Area(display) == shown;
-            DisplayLayout.Show(deviceId, display, shown ?? DisplayLayout.Area(0));
+            bool MayShow() => Allowed(deviceId, widgetKey, route).Status == 200 && stillAuthorized() && SameLayout(display, shown, visible);
+            DisplayLayout.Show(deviceId, display, visible);
             res.ContentType = flv ? "video/x-flv" : "video/mp4";
             res.Headers.CacheControl = "no-store";
             res.Headers["X-Content-Type-Options"] = "nosniff";
@@ -191,7 +192,13 @@ public sealed class ScreenVideo(ConfigStore config, CameraFeeds cameras, ILogger
         finally { lock (_viewers) _viewers.Remove(viewer); }
     }
 
-    internal enum Ran { Sent, Failed, Refused }
+    internal static bool SameLayout(int display, DisplayRect? shown, DisplayRect? visible)
+    {
+        var now = DisplayLayout.Area(display);
+        return now == shown && (now ?? DisplayLayout.Area(0)) == visible;
+    }
+
+    internal enum Ran { Sent, Failed, Refused, TimedOut }
 
     // ffmpeg writes every frame as it is encoded, so a few seconds without one means it hangs; starting takes longer
     internal int StartMs { get; set; } = 10_000;
@@ -203,6 +210,7 @@ public sealed class ScreenVideo(ConfigStore config, CameraFeeds cameras, ILogger
         if (!mayShow()) return Ran.Refused;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var refused = false;
+        var writeTimedOut = false;
         var psi = new ProcessStartInfo(ffmpeg) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi);
@@ -243,8 +251,19 @@ public sealed class ScreenVideo(ConfigStore config, CameraFeeds cameras, ILogger
                     break;
                 }
                 if (n == 0) break;
-                await res.Body.WriteAsync(buf.AsMemory(0, n), stop.Token);
-                await res.Body.FlushAsync(stop.Token);
+                using var writeIdle = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                writeIdle.CancelAfter(IdleMs);
+                try
+                {
+                    await res.Body.WriteAsync(buf.AsMemory(0, n), writeIdle.Token);
+                    await res.Body.FlushAsync(writeIdle.Token);
+                }
+                catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                {
+                    writeTimedOut = true;
+                    lastError ??= "viewer stopped reading for " + N(IdleMs / 1000) + " s";
+                    break;
+                }
                 sent = true;
             }
         }
@@ -257,6 +276,7 @@ public sealed class ScreenVideo(ConfigStore config, CameraFeeds cameras, ILogger
             await Task.WhenAll(errors, watch).ConfigureAwait(false);
         }
         if (refused) return Ran.Refused;
+        if (writeTimedOut) return sent ? Ran.Sent : Ran.TimedOut;
         if (!sent && lastError is not null) log.LogWarning("screen video: ffmpeg stopped: {Error}", lastError);
         return sent ? Ran.Sent : Ran.Failed;
     }

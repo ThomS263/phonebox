@@ -18,6 +18,19 @@ task's token and credit totals in its details (today, this month, models used)**
 details panel; it needs **Show WorkBuddy sessions** on too, since the card lives there. The PRIVACY row for WorkBuddy in
 [PRIVACY.md](../PRIVACY.md) lists what the agent reads and what it does not.
 
+**Preset tiers** (Settings › General › WorkBuddy) let you turn on a named set of switches in one pick, so
+"I turned on WorkBuddy" cannot leave a switch off. The tiers are:
+
+- **Watch only** — turns on the read-only views: sessions, today's card, task progress and usage.
+- **Watch + approve** — adds phone approvals and answer-elicitation forms.
+- **Everything** — also uses the phone only when away.
+
+Picking a tier writes every switch it covers — including turning off the ones the tier does not use — and the
+pick is derived from the switches on every page load: a set that matches a tier shows that tier, anything else
+shows **Custom**. Picking **No preset** writes nothing — every switch keeps its own value. **Always allow** and
+**Show step, file and chat names** are never touched by any tier: they are set by hand only. ProgressDetail, the
+timeouts and QuickReplies are not part of any tier: they keep their own values whatever the preset.
+
 A **today card** above the session list shows, for the computer's local day, how many tasks reached *completed*, how
 many files turns changed, and the added and removed line totals — four figures and a live count of working
 WorkBuddy chats. It needs **both** *Show WorkBuddy sessions* and *Show today's totals* on, and reads the same two
@@ -149,9 +162,12 @@ that is not a string, an enum that is not a non-empty list of strings, oneOf and
 engine — is not answered by PhoneBox.
 
 What the phone sees is the question text and the labels of up to six choices — nothing else. No conversation
-context, no prompt text, and no schema descriptions or the hook's other fields (the session id, the working
-directory, the transcript path) ever leave the computer; the labels are also capped (80 characters). The answer
-itself is never logged.
+context, no prompt text, and no schema descriptions ever leave the computer; the working directory and the
+transcript path stay here too. The chat's own session id does ride along on the card — it is the same id the
+chat's status row already carries, and it goes only so the phone can hang the waiting form on that chat's row:
+it names the chat, never its content. The chat title is prompt-derived text and goes out only while **Show
+step, file and chat names (they are read from your chat)** is on; the labels are also capped (80 characters).
+The answer itself is never logged.
 
 **Quick replies**: one list of short answer texts (one per line) edited in Settings › General › WorkBuddy; up to
 six texts, each at most 80 characters. On a form expecting a typed answer the phone offers them beside the text

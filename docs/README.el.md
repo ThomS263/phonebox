@@ -209,7 +209,7 @@ curl -fsSL https://raw.githubusercontent.com/ersinkoc/phonebox/main/setup.sh | b
 ## Ανάπτυξη
 
 Ο πράκτορας χρησιμοποιεί **.NET 10**· η εφαρμογή Android χρησιμοποιεί **Kotlin και WebView** με widgets σε απλή JavaScript.
-Για builds Android, εγκαταστήστε **JDK 17** και **Android SDK Platform 35** (το SDK με το οποίο χτίζεται η εφαρμογή· η ίδια η εφαρμογή
+Για builds Android, εγκαταστήστε **JDK 17** και **Android SDK Platform 36** (το SDK με το οποίο χτίζεται η εφαρμογή· η ίδια η εφαρμογή
 τρέχει σε Android 5.0, API 21, και νεότερο).
 Δείτε προεπισκόπηση του πάνελ και του επεξεργαστή από τον πηγαίο κώδικα με Python 3, με προσομοιωμένα δεδομένα:
 

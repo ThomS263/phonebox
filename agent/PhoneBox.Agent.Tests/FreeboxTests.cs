@@ -45,6 +45,7 @@ public sealed class FreeboxTests
         };
         public Func<string, string?>? Refuse;
         public Func<string, Task>? Before; // holds an answer back
+        public string? Silent; // a path that never answers: the read ends when its own deadline does
         public string Version = """{"api_version":"16.1","box_model_name":"Freebox v8 (r1)","uid":"UID"}""", PairStatus = "pending";
         public long Clock = 1_000_000;
         private int _sessions;
@@ -84,6 +85,7 @@ public sealed class FreeboxTests
             if (path == "/api_version") return Json(Version);
             Assert.StartsWith("/api/v16/", path);
             path = path["/api/v16/".Length..];
+            if (path == Silent) await Task.Delay(Timeout.Infinite, ct);
             if (Before is not null) await Before(path);
             if (Refuse?.Invoke(path) is { } code) return Fail(code);
             if (path == "login/") return Ok($$"""{"logged_in":false,"challenge":"{{Challenge}}"}""");
@@ -245,9 +247,9 @@ public sealed class FreeboxTests
         using var box = new Box(new { show = "ports" }, limit: TimeSpan.FromSeconds(60)); // long for all but the history: a busy test machine is slow too
         Assert.Equal("ok", (await box.Ask("ports")).Answer.State); // signed in, so the short limit is the history's alone
         box.Monitor.Limit = TimeSpan.FromSeconds(2);
-        box.Before = async path => { if (path == "rrd/") { await Task.Delay(2500); throw new OperationCanceledException(); } };
+        box.Silent = "rrd/";
         box.Write(new { show = "history" });
-        Assert.Equal("timeout", (await box.Ask("history")).Answer.ErrorKind);
+        Assert.Equal("timeout", (await box.Ask("history").WaitAsync(TimeSpan.FromSeconds(60))).Answer.ErrorKind);
         box.Monitor.Limit = TimeSpan.FromSeconds(60);
         box.Write(new { show = "system" });
         Assert.Equal("ok", (await box.Ask("system")).Answer.State);

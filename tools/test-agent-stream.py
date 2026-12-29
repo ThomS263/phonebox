@@ -52,6 +52,10 @@ def main():
 
 
 LINK_STUBS = {
+    # Gradle generates this one; the GitHub APK has false here
+    "BuildConfig.kt": """package net.oxog.phonebox.deskpanel
+object BuildConfig { const val FROM_PLAY = false }
+""",
     "AndroidStubs.kt": """package android.content
 class SharedPreferencesImpl(private val map: MutableMap<String, Any?> = mutableMapOf()) : SharedPreferences {
     override fun contains(key: String) = map.containsKey(key)

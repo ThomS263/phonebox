@@ -80,7 +80,9 @@ public static class WorkBuddyTitles
 
     // One slot per edition: both editions are read on the same frames, and a
     // single shared slot would make them alternate and re-read the snapshot every frame.
-    private sealed record Slot(string Stamp, string File, IReadOnlyDictionary<string, string> Map);
+    // The home (not a file path) is kept for the unsettled fallback: rewriting the oldest
+    // snapshot makes it the newest file, so comparing paths would miss the same home's cache.
+    private sealed record Slot(string Stamp, string Home, IReadOnlyDictionary<string, string> Map);
     private static readonly Slot[] _slots = [new("", "", Empty), new("", "", Empty)];
 
     /// <summary>
@@ -112,51 +114,71 @@ public static class WorkBuddyTitles
     private static IReadOnlyDictionary<string, string> Load(string? homeDir, WorkBuddyEdition? edition = null)
     {
         edition ??= WorkBuddyEdition.Cn;
-        var file = SnapshotFile(homeDir, edition);
-        var info = new FileInfo(file);
-        // The path is part of the stamp: two homes can hold files of the same age and size, and
-        // a test (or a second user) switching homes must not answer the other home's titles.
-        var stamp = file + "|" + (info.Exists ? info.LastWriteTimeUtc.Ticks + "|" + info.Length : "-");
+        var home = homeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var files = SnapshotFiles(homeDir, edition);
+        // stamp combines every file's path, time and size so any change in any directory
+        // triggers a re-read; the path is part of the stamp so two homes never cross.
+        var stamps = new List<string>(files.Length);
+        foreach (var f in files)
+        {
+            var info = new FileInfo(f);
+            stamps.Add(f + "|" + (info.Exists ? info.LastWriteTimeUtc.Ticks + "|" + info.Length : "-"));
+        }
+        var stamp = string.Join(";", stamps);
         lock (Gate)
         {
             var slot = _slots[edition == WorkBuddyEdition.Global ? 1 : 0];
             if (stamp == slot.Stamp) return slot.Map;
-            var map = Read(file, out var settled);
-            // an unreadable file is not a refresh, but only the file the cached map came from may
-            // answer while it is being rewritten: for any other file the old map is another home's
-            // titles, and handing those out would name a chat after a stranger's — an unsettled
-            // read of a file this cache never held is no answer at all
-            if (!settled) return file == slot.File ? slot.Map : Empty;
-            _slots[edition == WorkBuddyEdition.Global ? 1 : 0] = new Slot(stamp, file, map);
+            // newest file last: when two folders name the same chat, the app's current
+            // user's snapshot (the newest) wins, as it did when only one was read
+            var ordered = files.OrderBy(f => new FileInfo(f).LastWriteTimeUtc.Ticks).ToArray();
+            // merge every file's items; a snapshot being rewritten (locked or half-written)
+            // is skipped, not fatal: the healthy ones still answer
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var allSettled = true;
+            foreach (var f in ordered)
+            {
+                var partial = Read(f, out var settled);
+                if (!settled) { allSettled = false; continue; }
+                foreach (var kv in partial) map[kv.Key] = kv.Value;
+            }
+            if (!allSettled)
+            {
+                // The titles of the skipped file are the ones this home had before. Never another home's: they would
+                // name a chat after a stranger's. Not kept as settled, so the file is read again with the next frame.
+                if (home == slot.Home)
+                    foreach (var kv in slot.Map) map.TryAdd(kv.Key, kv.Value);
+                return map;
+            }
+            _slots[edition == WorkBuddyEdition.Global ? 1 : 0] = new Slot(stamp, home, map);
             return map;
         }
     }
 
     /// <summary>
-    /// The snapshot lives under a per-user folder WorkBuddy names with a uuid. Only one user
-    /// folder holds one on this machine (checked 2026-12), and if several ever did, the newest
-    /// written one is the app's current user — a stale copy is better than no copy.
+    /// Every user-uuid folder under the edition's root that holds a sidebar-list-snapshot.json
+    /// is included: the titles from all of them are merged, so a chat whose snapshot lives in
+    /// one folder is found even when another folder was written later. When no folder has a
+    /// snapshot, the fallback path is returned (which <see cref="Read"/> skips as missing, and
+    /// the stamp keeps the cache from re-reading every frame).
     /// </summary>
-    private static string SnapshotFile(string? homeDir, WorkBuddyEdition? edition = null)
+    private static string[] SnapshotFiles(string? homeDir, WorkBuddyEdition? edition = null)
     {
         edition ??= WorkBuddyEdition.Cn;
         var home = homeDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var root = Path.Combine(home, edition.Folder);
-        string? best = null;
-        var bestAt = long.MinValue;
+        var files = new List<string>();
         try
         {
             foreach (var dir in Directory.EnumerateDirectories(root))
             {
                 var f = Path.Combine(dir, "sidebar-list-snapshot.json");
-                var at = new FileInfo(f);
-                if (!at.Exists) continue;
-                var ticks = at.LastWriteTimeUtc.Ticks;
-                if (ticks > bestAt) (best, bestAt) = (f, ticks);
+                if (File.Exists(f)) files.Add(f);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return best ?? Path.Combine(root, "sidebar-list-snapshot.json");
+        if (files.Count == 0) files.Add(Path.Combine(root, "sidebar-list-snapshot.json"));
+        return [.. files];
     }
 
     private static IReadOnlyDictionary<string, string> Read(string file, out bool settled)

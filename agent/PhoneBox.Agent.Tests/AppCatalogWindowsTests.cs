@@ -9,7 +9,122 @@ namespace PhoneBox.Agent.Tests;
 
 public sealed class AppCatalogWindowsTests
 {
+    [Fact]
+    public void MediaIconIndexKeepsIdentitiesDistinctAndSkipsAmbiguousNames()
+    {
+        var icons = AppCatalog.MediaIconIndex([new("a", "Browser", "Edge"), new("b", "browser", "Chrome"),
+            new("c", "Player", "Player!App"), new("d", "VLC media player", @"C:\VideoLAN\vlc.exe"),
+            new("e", "Player A", @"C:\A\play.exe"), new("f", "Player B", @"C:\B\play.exe")]);
+        Assert.Equal("a", icons["id:EDGE"]);
+        Assert.Equal("b", icons["id:Chrome"]);
+        Assert.Null(icons["name:Browser"]);
+        Assert.Equal("c", icons["name:player"]);
+        Assert.Equal("d", icons["exe:VLC.exe"]);
+        Assert.Null(icons["exe:play.exe"]);
+    }
+
+    [Fact]
+    public async Task BusyMediaWorkerDoesNotBlockTheCatalog()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var busy = Task.Run(() => StaWorker.Media.Invoke(() =>
+        {
+            started.SetResult();
+            return release.Wait(15_000);
+        }, 20_000));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(1, StaWorker.Catalog.Invoke(() => 1, 2000));
+            Assert.Throws<TimeoutException>(() => StaWorker.Media.Invoke(() => 2, 50));
+        }
+        finally
+        {
+            release.Set();
+            await busy;
+        }
+    }
+
 #if WINDOWS
+    [Fact]
+    public async Task MediaPollsShareOneDiscoveryAndDoNotWarmTheWholeCatalog()
+    {
+        var shell = new FakeWindowsAppsShell([new("Player", "Player!App"), new("play", @"C:\A\play.exe"),
+            new("Other", @"C:\B\play.exe")]);
+        var catalog = new AppCatalog(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AppCatalog>.Instance)
+        { WindowsShell = shell, Roots = [] };
+        DeckMedia[] players = [new("Player!App", "Music", "Track", true, 0, 1000, true, false, false, false, "None"),
+            new("play.exe", "play", "", false, 0, 0, false, false, false, false, "None")];
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (catalog.WithMediaIcons(players)[0].IconId is null) await Task.Delay(10, timeout.Token);
+        var icons = catalog.WithMediaIcons(players);
+        Assert.Equal(AppCatalog.IdOf("windows:Player!App"), icons[0].IconId);
+        Assert.Null(icons[1].IconId);
+        Assert.Equal(1, shell.Scans);
+        Assert.Equal(0, shell.IconCalls);
+        await catalog.IconAsync(icons[0].IconId!, timeout.Token);
+        Assert.Equal(1, shell.IconCalls);
+        Assert.Equal(3, catalog.List().Count);
+        while (shell.IconCalls < 3) await Task.Delay(10, timeout.Token);
+        Assert.Equal(1, shell.Scans);
+    }
+
+    [Fact]
+    public async Task ColdAppListJoinsPendingMediaDiscovery()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var limit = TimeSpan.FromSeconds(10);
+        var shell = new FakeWindowsAppsShell([new("Player", "Player!App")])
+        {
+            OnScan = () => { started.TrySetResult(); release.Wait(limit); }
+        };
+        var catalog = new AppCatalog(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AppCatalog>.Instance)
+        { WindowsShell = shell, Roots = [] };
+        catalog.WithMediaIcons([]);
+        await started.Task.WaitAsync(limit);
+        var unblock = Task.Run(async () => { await Task.Delay(100); release.Set(); });
+        Assert.Single(catalog.List());
+        await unblock;
+        Assert.Equal(1, shell.Scans);
+    }
+
+    [Fact]
+    public async Task NewCatalogWarmsAfterPreviousConversionFinishesWithoutAnotherListCall()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var limit = TimeSpan.FromSeconds(10);
+        using var release = new ManualResetEventSlim();
+        var apps = new List<WindowsShellApp> { new("First", "First!App") };
+        var catalog = new AppCatalog(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AppCatalog>.Instance)
+        {
+            WindowsShell = new FakeWindowsAppsShell(apps), Roots = [],
+            Converter = app =>
+            {
+                if (app.Name == "First")
+                {
+                    started.TrySetResult();
+                    release.Wait(limit);
+                }
+                else if (app.Name == "Second") warmed.TrySetResult();
+                return [1];
+            }
+        };
+        Assert.Single(catalog.List());
+        try
+        {
+            await started.Task.WaitAsync(limit);
+            apps.Add(new("Second", "Second!App"));
+            catalog.Rescan();
+            Assert.Equal(2, catalog.List().Count);
+            Assert.False(warmed.Task.IsCompleted);
+        }
+        finally { release.Set(); }
+        await warmed.Task.WaitAsync(limit);
+    }
+
     [Fact]
     public void ProductionNativeBitmapToPngPreservesTransparentCorner()
     {
@@ -75,7 +190,7 @@ public sealed class AppCatalogWindowsTests
         using var blocker = new ManualResetEventSlim();
         using var release = new Releases(blocker); // a failed test must not hold the worker for the others
         using var started = new ManualResetEventSlim();
-        var first = Task.Run(() => StaWorker.Invoke(() =>
+        var first = Task.Run(() => StaWorker.Catalog.Invoke(() =>
         {
             started.Set();
             blocker.Wait();
@@ -84,7 +199,7 @@ public sealed class AppCatalogWindowsTests
         Assert.True(started.Wait(20_000));
         Thread.Sleep(80);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() =>
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() =>
         {
             Thread.Sleep(100);
             return 2;
@@ -100,26 +215,26 @@ public sealed class AppCatalogWindowsTests
         using var blocker = new ManualResetEventSlim();
         using var release = new Releases(blocker); // a failed test must not hold the worker for the others
         using var started = new ManualResetEventSlim();
-        var first = Task.Run(() => StaWorker.Invoke(() =>
+        var first = Task.Run(() => StaWorker.Catalog.Invoke(() =>
         {
             started.Set();
             blocker.Wait();
             return null;
         }, 60_000));
         Assert.True(started.Wait(20_000));
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() => 1, 100));
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() => 1, 100));
         blocker.Set();
         first.GetAwaiter().GetResult();
 
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() =>
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() =>
         {
             Thread.Sleep(3000);
             return 1;
         }, 100));
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() => 1, 100));
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() => 1, 100));
         for (var i = 0; i < 100; i++)
         {
-            try { Assert.Equal(2, StaWorker.Invoke(() => 2, 500)); return; }
+            try { Assert.Equal(2, StaWorker.Catalog.Invoke(() => 2, 500)); return; }
             catch (TimeoutException) { Thread.Sleep(10); }
         }
         Assert.Fail("STA gate did not recover");
@@ -128,14 +243,14 @@ public sealed class AppCatalogWindowsTests
     [Fact]
     public void StaWorkerStartupFailureReleasesGateAndRecovers()
     {
-        Assert.Throws<InvalidOperationException>(() => StaWorker.Invoke(() => 1, 100, _ => throw new InvalidOperationException()));
-        Assert.Equal(2, StaWorker.Invoke(() => 2, 20_000));
+        Assert.Throws<InvalidOperationException>(() => StaWorker.Catalog.Invoke(() => 1, 100, _ => throw new InvalidOperationException()));
+        Assert.Equal(2, StaWorker.Catalog.Invoke(() => 2, 20_000));
     }
 
     [Fact]
     public void StaWorkerConcurrentCallersCompleteSuccessfully()
     {
-        var callers = Enumerable.Range(1, 8).Select(i => Task.Run(() => StaWorker.Invoke(() => i, 20_000))).ToArray();
+        var callers = Enumerable.Range(1, 8).Select(i => Task.Run(() => StaWorker.Catalog.Invoke(() => i, 20_000))).ToArray();
         Assert.All(Task.WhenAll(callers).GetAwaiter().GetResult(), value => Assert.InRange((int)value, 1, 8));
     }
 
@@ -145,18 +260,18 @@ public sealed class AppCatalogWindowsTests
         using var blocker = new ManualResetEventSlim();
         using var release = new Releases(blocker); // a failed test must not hold the worker for the others
         using var started = new ManualResetEventSlim();
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() =>
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() =>
         {
             started.Set();
             blocker.Wait();
             return null;
         }, 50));
         Assert.True(started.Wait(20_000));
-        Assert.Throws<TimeoutException>(() => StaWorker.Invoke(() => 1, 50));
+        Assert.Throws<TimeoutException>(() => StaWorker.Catalog.Invoke(() => 1, 50));
         blocker.Set();
         for (var i = 0; i < 100; i++)
         {
-            try { Assert.Equal(2, StaWorker.Invoke(() => 2, 500)); return; }
+            try { Assert.Equal(2, StaWorker.Catalog.Invoke(() => 2, 500)); return; }
             catch (TimeoutException) { Thread.Sleep(10); }
         }
         Assert.Fail("STA gate did not recover");
@@ -195,23 +310,57 @@ public sealed class AppCatalogWindowsTests
         Assert.Equal([4, 5, 6, 255, 1, 2, 3, 255], pixels);
     }
 
-    [Fact]
-    public async Task AFailedScanKeepsTheListAndWaitsLikeAnyOther()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedDiscoveryBacksOffThenRecoversBeforeNormalRefresh(bool cold)
     {
-        var shell = new FakeWindowsAppsShell([new WindowsShellApp("Calculator", "Calculator!App")]);
+        long now = 0;
+        var apps = new List<WindowsShellApp> { new("Calculator", "Calculator!App") };
+        var shell = new FakeWindowsAppsShell(apps);
         var catalog = new AppCatalog(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AppCatalog>.Instance)
         {
-            WindowsShell = shell, Roots = [], WarmIcons = false
+            WindowsShell = shell, Roots = [], WarmIcons = false, ScanClockMs = () => Interlocked.Read(ref now)
         };
-        Assert.Single(catalog.List());
-        await Task.Delay(2200); // the list is older than the limit below
+        if (!cold) Assert.Single(catalog.List());
         shell.Fails = true;
-        catalog.Rescan();
+        if (cold)
+        {
+            catalog.WithMediaIcons([]);
+            Assert.Empty(catalog.List());
+        }
+        else catalog.Rescan();
         var scans = shell.Scans;
-        catalog.RescanMs = 2000;
-        for (var i = 0; i < 5; i++) Assert.Single(catalog.List());
-        await Task.Delay(100);
+        Interlocked.Exchange(ref now, 9_999);
+        for (var i = 0; i < 5; i++) Assert.Equal(cold ? 0 : 1, catalog.List().Count);
         Assert.Equal(scans, shell.Scans);
+        apps.Add(new("Player", "Player!App"));
+        shell.Fails = false;
+        Interlocked.Exchange(ref now, 10_000);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (catalog.List().Count != 2) await Task.Delay(10, timeout.Token);
+        Assert.Equal(scans + 1, shell.Scans);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IconFailuresAreWorkerSpecificButSuccessesAreShared(bool mediaFirst)
+    {
+        var calls = 0;
+        byte[] png = [1, 2, 3];
+        var catalog = new AppCatalog(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<AppCatalog>.Instance)
+        {
+            WindowsShell = new FakeWindowsAppsShell([new("Player", "Player!App")]),
+            Roots = [], WarmIcons = false, Converter = _ => ++calls == 1 ? null : png
+        };
+        var id = Assert.Single(catalog.List()).Id;
+        Assert.Null(await catalog.IconAsync(id, CancellationToken.None, mediaFirst));
+        Assert.Null(await catalog.IconAsync(id, CancellationToken.None, mediaFirst));
+        Assert.Equal(1, calls);
+        Assert.Same(png, await catalog.IconAsync(id, CancellationToken.None, !mediaFirst));
+        Assert.Same(png, await catalog.IconAsync(id, CancellationToken.None, mediaFirst));
+        Assert.Equal(2, calls);
     }
 
     [Theory]
@@ -375,13 +524,21 @@ public sealed class AppCatalogWindowsTests
         internal List<string> Launched { get; } = [];
 
         internal bool Fails { get; set; }
-        internal int Scans { get; private set; }
-        public IReadOnlyList<WindowsShellApp> Discover() { Scans++; return Fails ? throw new TimeoutException() : Apps; }
+        internal Action? OnScan { get; init; }
+        private int _scans;
+        internal int Scans => Volatile.Read(ref _scans);
+        public IReadOnlyList<WindowsShellApp> Discover()
+        {
+            Interlocked.Increment(ref _scans);
+            OnScan?.Invoke();
+            return Fails ? throw new TimeoutException() : Apps;
+        }
         internal Exception? IconFailure { get; init; }
-        internal int IconCalls { get; private set; }
+        private int _iconCalls;
+        internal int IconCalls => Volatile.Read(ref _iconCalls);
         public byte[]? Icon(string appUserModelId)
         {
-            IconCalls++;
+            Interlocked.Increment(ref _iconCalls);
             if (IconFailure is not null) throw IconFailure;
             return null;
         }

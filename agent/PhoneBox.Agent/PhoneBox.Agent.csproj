@@ -13,7 +13,7 @@
     <Product>PhoneBox</Product>
     <Company>PhoneBox</Company>
     <Description>PhoneBox desktop agent: feeds the PhoneBox Android desk panel over USB or Wi-Fi.</Description>
-    <Version>0.13.5</Version>
+    <Version>0.13.7</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- a background app on a desktop: the Web SDK's server GC keeps a heap per core, gigabytes on a 10-core Mac (#1048) -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -54,7 +54,7 @@
     <PackageReference Include="MQTTnet" Version="[5.2.0.1603]" />
     <PackageReference Include="MailKitLite" Version="[4.18.1]" />
     <!-- DSH writes its session logs as zstd frames and .NET has no built-in decoder; pure managed, MIT -->
-    <PackageReference Include="ZstdSharp.Port" Version="[0.8.6]" />
+    <PackageReference Include="ZstdSharp.Port" Version="[0.9.1]" />
   </ItemGroup>
 
   <ItemGroup>

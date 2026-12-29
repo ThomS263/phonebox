@@ -486,10 +486,18 @@ public sealed partial class BatteryMonitor
     /// <summary>How long the last reading of a Logitech device stays on the widget after the device stops answering.</summary>
     internal const long LogitechKeepMs = 10 * 60_000;
 
+    /// <summary>The same while its receiver is still plugged in: a mouse on the desk sleeps for hours, and it is still there (#2712).</summary>
+    internal const long LogitechKeepPluggedMs = 12 * 60 * 60_000;
+
+    /// <summary>Whether the receiver a reading came through is still plugged in.</summary>
+    internal static bool LogitechPlugged(DeviceBattery device, IEnumerable<string> paths) =>
+        device.SourceKey is { } key && paths.Any(path => key.StartsWith($"logitech:{path}:", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// A keyboard or mouse that is asleep or busy does not answer one scan, but its battery does not change in a few
-    /// minutes: the last reading stays until <see cref="LogitechKeepMs"/> has passed, so that the widget does not lose
-    /// the device on every missed answer. Readings are kept by name, and two devices of one model are told apart by
+    /// minutes: the last reading stays until <see cref="LogitechKeepMs"/> has passed (<see cref="LogitechKeepPluggedMs"/>
+    /// while <paramref name="plugged"/> says its receiver is there), so that the widget does not lose the device on every
+    /// missed answer. Readings are kept by name, and two devices of one model are told apart by
     /// a "(2)" suffix that follows the scan order, not the device: those readings are not kept, so that a twin never
     /// shows a reading that belongs to the other. Nor is one that has not said its name yet: it would stay next to itself
     /// once it does. shortcut: the second of two identical devices is not kept while silent; upgrade by keying readings
@@ -497,11 +505,11 @@ public sealed partial class BatteryMonitor
     /// </summary>
     /// <returns>The kept readings of the devices that did not answer this scan (<paramref name="fresh"/>).</returns>
     internal static List<DeviceBattery> LogitechKeepRecent(IReadOnlyList<DeviceBattery> fresh,
-        Dictionary<string, (DeviceBattery Reading, long At)> seen, long now)
+        Dictionary<string, (DeviceBattery Reading, long At)> seen, long now, Func<DeviceBattery, bool>? plugged = null)
     {
         foreach (var device in fresh)
             if (device.Name != LogitechUnnamed && !LogitechTwinName().IsMatch(device.Name)) seen[device.Name] = (device, now);
-        foreach (var name in seen.Where(s => now - s.Value.At > LogitechKeepMs).Select(s => s.Key).ToList()) seen.Remove(name);
+        foreach (var name in seen.Where(s => now - s.Value.At > (plugged?.Invoke(s.Value.Reading) == true ? LogitechKeepPluggedMs : LogitechKeepMs)).Select(s => s.Key).ToList()) seen.Remove(name);
         var answered = fresh.Select(d => d.Name).ToHashSet();
         return seen.Values.Select(s => s.Reading).Where(d => !answered.Contains(d.Name)).ToList();
     }

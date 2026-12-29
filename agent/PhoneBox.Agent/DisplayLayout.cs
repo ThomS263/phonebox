@@ -42,9 +42,9 @@ public static partial class DisplayLayout
     }
 
     /// <summary>The area a tap on this phone's picture of the display falls on (the whole desktop for an unplugged one, like
-    /// its picture), or null when the displays changed since that picture.</summary>
+    /// its picture), or null when no picture was recorded for it or the displays changed since that picture.</summary>
     internal static DisplayRect? Touched(string? deviceId, int display) =>
-        (Area(display) ?? Area(0)) is { } now && (!Shown.TryGetValue((deviceId ?? "", display), out var then) || then == now) ? now : null;
+        (Area(display) ?? Area(0)) is { } now && Shown.TryGetValue((deviceId ?? "", display), out var then) && then == now ? now : null;
 
     internal static void ForgetShown() => Shown.Clear();
 

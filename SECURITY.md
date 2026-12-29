@@ -27,6 +27,14 @@ Security fixes target the latest release. Install the latest agent and Android a
 PhoneBox can run shortcuts and control local applications. Keep the agent on loopback, its key-checked USB tunnel or its
 authenticated, pinned-TLS Wi-Fi connection. A phone plugged in over USB is set up only after you trust it on the
 computer (Settings › Phone connection › Trust), so a phone someone else plugs in gets no key, panel or pairing data.
+
+**Every paired phone is trusted alike.** Phones share the computer's pairing key and tell the agent themselves which phone
+they are. The pages chosen for a phone in Settings › Phones, and the widgets on them, decide what that phone shows; they
+don't limit what somebody who controls it could ask for. Pair only phones that may use everything your pages offer,
+such as dictation, screen control or the clipboard history. **Disconnect** in Settings › Phones is a real limit: it blocks
+the phone and changes the Wi-Fi key, so the others pair again. For a screen that other people can reach, pair a browser
+as **View only**: each browser has a key of its own, and the agent refuses what it may not do.
+
 Custom HTML widgets are sandboxed; they must use the documented widget messaging interface.
 
 `GET /api/settings` leaves out keys and tokens except for the settings page in a browser, so that scripts and add-ons do

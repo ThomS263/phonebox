@@ -249,11 +249,11 @@ itself, nor the sites the container icons come from.
 ## Proxmox VE
 
 The same **NAS** widget shows a Proxmox VE server or a whole cluster: in Settings, set the server's type to **Proxmox
-VE**. It was written from Proxmox VE's own API documentation and source and has not been tried on a real server yet: a
-report of how it works on yours, with its version, is welcome. **Show** has these views:
+VE**. It was written from Proxmox VE's own API documentation and source, and a user confirmed it on a real server. **Show**
+has these views:
 
-- **Overview**: whether all nodes are up, or which one needs a look; how many virtual machines and containers run; the
-  CPU use of the busiest node; the memory and the storage space of the cluster together; then each node, when there is
+- **Overview**: whether all nodes are up, or which one needs a look; in a cluster, how many of its nodes are up; how many
+  virtual machines and containers run; the CPU use of the busiest node, with its name and its number of CPUs; the memory and the storage space of the cluster together; then each node, when there is
   more than one. A single server also shows how long it has been up.
 - **Space**: each storage and how full it is. A storage shared between nodes is shown and counted once.
 - **VMs and containers**: each one by name, the running ones first, with its CPU and memory use and its node. Templates

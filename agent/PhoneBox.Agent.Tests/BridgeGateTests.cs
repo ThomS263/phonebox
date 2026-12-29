@@ -134,6 +134,7 @@ public sealed class BridgeGateTests : IAsyncLifetime
 
     [Theory]
     [InlineData("/api/bridge/clipboard")]
+    [InlineData("/api/bridge/battery")]
     [InlineData("/api/bridge/stream")]
     [InlineData("/api/bridge/stream/")]
     [InlineData("/API/BRIDGE/STREAM")]
@@ -159,6 +160,101 @@ public sealed class BridgeGateTests : IAsyncLifetime
     }
 
     // ---- the phone's ports ----
+
+    [Theory]
+    [InlineData("usb", UsbKey)]
+    [InlineData("wifi", WifiKey)]
+    public async Task BatteryReportsBelongToTheSendingPhone(string via, string key)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        async Task<HttpStatusCode> Send(string body, string? token)
+        {
+            using var request = Message(HttpMethod.Post, Url(via, "/api/bridge/battery"), token, device: id);
+            request.Headers.Add("X-PhoneBox-Model", "Test phone");
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await _http!.SendAsync(request);
+            return response.StatusCode;
+        }
+        DeviceBattery? Read(string? viewer = null) => PhoneRegistry.Batteries.Snapshot(viewer)
+            .SingleOrDefault(d => d.SourceKey == "bridge:" + id);
+        const string valid = """{"sequence":1,"level":67,"charging":true}""";
+        try
+        {
+            Assert.NotEqual(HttpStatusCode.OK, await Send(valid, null));
+            Assert.Null(Read());
+            Assert.Equal(HttpStatusCode.OK, await Send(valid, key));
+            Assert.Null(Read(id));
+            Assert.Equal("Test phone", Read()!.Name);
+            Assert.True(Read()!.Charging);
+            foreach (var body in new[] { "{}", "null", """{"sequence":2,"level":101,"charging":true}""",
+                """{"sequence":2,"level":-1,"charging":true}""", """{"sequence":2,"level":50,"charging":"false"}""" })
+                Assert.Equal(HttpStatusCode.BadRequest, await Send(body, key));
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await Send(new string('a', 257), key));
+            Assert.Equal(67, Read()!.Level);
+            Assert.Equal(HttpStatusCode.OK, await Send("""{"sequence":2,"clear":true}""", key));
+            Assert.Null(Read());
+            Assert.Equal(HttpStatusCode.OK, await Send(valid, key));
+            Assert.Null(Read()); // an earlier report finished after the clear
+            Assert.Equal(HttpStatusCode.OK, await Send("""{"sequence":3,"level":20,"charging":false}""", key));
+            Assert.Equal(20, Read()!.Level);
+            PhoneRegistry.Remove(id);
+            Assert.Null(Read());
+        }
+        finally { PhoneRegistry.Remove(id); }
+    }
+
+    [Fact]
+    public void BatteryReportsAreBoundedEvenIfAClientRotatesDeviceIds()
+    {
+        long now = 0;
+        using var phones = new BridgeBatteries(clock: () => now);
+        for (var i = 0; i < 65; i++)
+        {
+            now = i;
+            phones.Report("phone" + i, new DeviceBattery("Phone", i, "phone", false), 1, () => true);
+        }
+        var readings = phones.Snapshot(null);
+        Assert.Equal(64, readings.Length);
+        Assert.DoesNotContain(readings, d => d.Level == 0);
+    }
+
+    [Fact]
+    public void BatteryUpdatesReplaceOnlyTheirOwnReadingAndExpireIndependently()
+    {
+        long now = 0;
+        using var phones = new BridgeBatteries(10000, () => now);
+        var first = new DeviceBattery("Same model", 0, "phone", false);
+        phones.Report("one", first, 1, () => true);
+        phones.Report("two", first, 1, () => true);
+        now = 10;
+        phones.Report("one", first with { Level = 100, Charging = true }, 2, () => true);
+        Assert.Equal(2, phones.Snapshot(null).Length);
+        Assert.Equal(0, Assert.Single(phones.Snapshot("one")).Level);
+        now = 10000;
+        Assert.Equal(100, Assert.Single(phones.Snapshot(null)).Level);
+        now = 10010;
+        Assert.Empty(phones.Snapshot(null));
+    }
+
+    [Fact]
+    public async Task BatteryReadingsExpireWithoutAPanel()
+    {
+        using var phones = new BridgeBatteries(50);
+        phones.Report("one", new DeviceBattery("Phone", 30, "phone", false), 1, () => true);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (phones.Count != 0) await Task.Delay(10, stop.Token);
+    }
+
+    [Fact]
+    public void DisconnectRejectsAnInFlightBatteryReport()
+    {
+        using var phones = new BridgeBatteries();
+        var reading = new DeviceBattery("Phone", 30, "phone", false);
+        phones.Report("one", reading, 1, () => true);
+        phones.Remove("one");
+        Assert.False(phones.Report("one", reading, 2, () => false));
+        Assert.Empty(phones.Snapshot(null));
+    }
 
     [Fact]
     public async Task TheUsbPortWithThePhonesKeyIsAccepted()

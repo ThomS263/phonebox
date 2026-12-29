@@ -222,6 +222,58 @@ public sealed class WorkBuddyTitlesTests : IDisposable
         Assert.Equal("2026-12-07-06-00-00", row.Name);
     }
 
+    /// <summary>With several user-uuid folders, every folder's snapshot is read and merged:
+    /// a chat whose snapshot lives in one folder is found even when another folder was
+    /// written later. Before, only the newest folder's file was read, so a chat that had
+    /// moved between accounts lost its title.</summary>
+    [Fact]
+    public void TitlesMergeAcrossEveryUserFolder()
+    {
+        const string idA = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0007";
+        const string idB = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0008";
+        // folder A holds chat A, folder B holds chat B; B's file is written later
+        var dirA = Path.Combine(_home, ".workbuddy", "11111111-1111-1111-1111-111111111111");
+        Directory.CreateDirectory(dirA);
+        File.WriteAllText(Path.Combine(dirA, "sidebar-list-snapshot.json"),
+            JsonSerializer.Serialize(new { version = 3, items = new[] { new { id = idA, title = "用户A的会话" } } }));
+        File.SetLastWriteTimeUtc(Path.Combine(dirA, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now).UtcDateTime);
+
+        var dirB = Path.Combine(_home, ".workbuddy", "22222222-2222-2222-2222-222222222222");
+        Directory.CreateDirectory(dirB);
+        File.WriteAllText(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            JsonSerializer.Serialize(new { version = 3, items = new[] { new { id = idB, title = "用户B的会话" } } }));
+        File.SetLastWriteTimeUtc(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now + 1).UtcDateTime);
+
+        // both chats are named, whichever folder they live in
+        Assert.Equal("用户A的会话", WorkBuddyTitles.For(idA, _home));
+        Assert.Equal("用户B的会话", WorkBuddyTitles.For(idB, _home));
+    }
+
+    /// <summary>When two folders name the same chat, the newest folder's snapshot wins —
+    /// the app's current user — exactly as it did when only the newest file was read.</summary>
+    [Fact]
+    public void TheNewestFolderWinsForTheSameChat()
+    {
+        const string id = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0009";
+        var dirA = Path.Combine(_home, ".workbuddy", "33333333-3333-3333-3333-333333333333");
+        Directory.CreateDirectory(dirA);
+        File.WriteAllText(Path.Combine(dirA, "sidebar-list-snapshot.json"),
+            JsonSerializer.Serialize(new { version = 3, items = new[] { new { id, title = "旧文件夹的标题" } } }));
+        File.SetLastWriteTimeUtc(Path.Combine(dirA, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now).UtcDateTime);
+
+        var dirB = Path.Combine(_home, ".workbuddy", "44444444-4444-4444-4444-444444444444");
+        Directory.CreateDirectory(dirB);
+        File.WriteAllText(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            JsonSerializer.Serialize(new { version = 3, items = new[] { new { id, title = "新文件夹的标题" } } }));
+        File.SetLastWriteTimeUtc(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now + 1).UtcDateTime);
+
+        Assert.Equal("新文件夹的标题", WorkBuddyTitles.For(id, _home));
+    }
+
     /// <summary>A snapshot that cannot be read is not a licence to answer from another home's
     /// titles: home A's map must not name a chat asked for under home B. The stale map is kept
     /// for the file it came from (a rewrite there recovers at once), and a read of any other file
@@ -260,6 +312,71 @@ public sealed class WorkBuddyTitlesTests : IDisposable
             try { Directory.Delete(homeA, true); } catch { }
             try { Directory.Delete(homeB, true); } catch { }
         }
+    }
+
+    /// <summary>A malformed snapshot (cold cache) must not hide the healthy one: the healthy
+    /// file's titles are served while the malformed one is skipped.</summary>
+    [Fact]
+    public void MalformedSnapshotDoesNotHideHealthyOnes()
+    {
+        const string id = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0010";
+        // folder A has a malformed snapshot, folder B has a healthy one
+        var dirA = Path.Combine(_home, ".workbuddy", "malformed-folder");
+        Directory.CreateDirectory(dirA);
+        File.WriteAllText(Path.Combine(dirA, "sidebar-list-snapshot.json"), "{ not json");
+        File.SetLastWriteTimeUtc(Path.Combine(dirA, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now).UtcDateTime);
+
+        var dirB = Path.Combine(_home, ".workbuddy", "healthy-folder");
+        Directory.CreateDirectory(dirB);
+        File.WriteAllText(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            JsonSerializer.Serialize(new { version = 3, items = new[] { new { id, title = "健康快照的标题" } } }));
+        File.SetLastWriteTimeUtc(Path.Combine(dirB, "sidebar-list-snapshot.json"),
+            DateTimeOffset.FromUnixTimeMilliseconds(_now + 1).UtcDateTime);
+
+        // cold cache: the healthy snapshot's title is served despite the malformed one
+        Assert.Equal("健康快照的标题", WorkBuddyTitles.For(id, _home));
+    }
+
+    /// <summary>One folder's snapshot half-written: its titles stay as they were, next to what the other folder
+    /// says now.</summary>
+    [Fact]
+    public void AHalfWrittenSnapshotKeepsItsOwnTitlesWhileAnotherIsRead()
+    {
+        const string idA = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0021", idB = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0022";
+        string Write(string folder, string text, long at)
+        {
+            var file = Path.Combine(Directory.CreateDirectory(Path.Combine(_home, ".workbuddy", folder)).FullName, "sidebar-list-snapshot.json");
+            File.WriteAllText(file, text);
+            File.SetLastWriteTimeUtc(file, DateTimeOffset.FromUnixTimeMilliseconds(_now + at).UtcDateTime);
+            return file;
+        }
+        string Items(string id, string title) => JsonSerializer.Serialize(new { version = 3, items = new[] { new { id, title } } });
+        Write("folder-a", Items(idA, "A"), 0);
+        Write("folder-b", Items(idB, "B"), 1);
+        Assert.Equal("A", WorkBuddyTitles.For(idA, _home));
+        Write("folder-a", "{ half", 2);
+        Write("folder-b", Items(idB, "B2"), 3);
+        Assert.Equal("A", WorkBuddyTitles.For(idA, _home));
+        Assert.Equal("B2", WorkBuddyTitles.For(idB, _home));
+        Write("folder-a", Items(idA, "A2"), 4);
+        Assert.Equal("A2", WorkBuddyTitles.For(idA, _home));
+    }
+
+    /// <summary>When a snapshot is being rewritten (locked or half-written), the last good
+    /// titles from the cache stay until a readable write lands.</summary>
+    [Fact]
+    public void RewrittenFileKeepsCachedTitles()
+    {
+        const string id = "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0011";
+        Snapshot((id, "缓存的标题"));
+        Assert.Equal("缓存的标题", WorkBuddyTitles.For(id, _home));
+        // rewrite with truncated JSON (simulates a half-written file)
+        var file = Path.Combine(_home, ".workbuddy", "6081763b-0ce3-4c1a-b3ae-fa4369c2c3df", "sidebar-list-snapshot.json");
+        File.WriteAllText(file, "{\"version\":3,\"items\":[{\"id\":\"" + id + "\",\"tit");
+        File.SetLastWriteTimeUtc(file, DateTimeOffset.FromUnixTimeMilliseconds(_now + 1).UtcDateTime);
+        // the cached titles stay while the file is being rewritten
+        Assert.Equal("缓存的标题", WorkBuddyTitles.For(id, _home));
     }
 
     /// <summary>The shape a WorkBuddy reader publishes: the chat title is in Name/Project, Title stays

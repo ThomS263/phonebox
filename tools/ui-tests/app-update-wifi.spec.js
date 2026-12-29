@@ -3,16 +3,17 @@ const { test, expect } = require('@playwright/test');
 // The app's own update over the paired link (#1274): on a phone that is not on USB, the status line's update notice
 // becomes a button that asks the Android bridge to fetch the app from the agent. The bridge is faked here, before
 // main.js builds it, so it comes from an init script; the demo's state carries the pending update.
-async function panel(page, { route, bridge = true, version = '0.0.1', update = {} }) {
-  await page.addInitScript(({ route, bridge, version, update }) => {
+async function panel(page, { route, bridge = true, version = '0.0.1', play, update = {} }) {
+  await page.addInitScript(({ route, bridge, version, play, update }) => {
     window.__demoUpdate = { latest: '9.9.9', app: true, agent: false, wifiApk: true, ...update };
     window.__updates = 0;
     window.Android = { transport: () => route };
     if (version) window.Android.version = () => version;
+    if (play !== undefined) window.Android.fromPlay = () => play;
     if (bridge) window.Android.updateApp = () => { window.__updates++; };
     localStorage.setItem('pb-demo-config', JSON.stringify({ night: { enabled: false }, shortcuts: [],
       pages: [{ id: 'home', title: 'Home', enabled: true, widgets: [{ id: 'c', type: 'clock', x: 0, y: 0, w: 12, h: 6, options: {} }] }] }));
-  }, { route, bridge, version, update });
+  }, { route, bridge, version, play, update });
   await page.goto('/panel/');
   await expect(page.locator('.status')).toBeVisible();
   return page.locator('.status .upd');
@@ -43,6 +44,16 @@ test('over Wi-Fi a tap on the update notice asks the phone to update itself', as
   await page.evaluate(() => window.onAppUpdate('failed'));
   await expect(page.locator('#toast')).toContainText('The app update failed');
   expect(errors).toEqual([]);
+});
+
+test('the app from Google Play shows no notice about a newer app, on Wi-Fi or USB; the one from GitHub does', async ({ page, context }) => {
+  await expect(await panel(page, { route: 'wifi', play: true })).toHaveCount(0);
+  const usb = await context.newPage();
+  await expect(await panel(usb, { route: 'usb', play: true })).toHaveCount(0);
+  const agent = await context.newPage(); // the computer's own update is still worth a line
+  await expect(await panel(agent, { route: 'wifi', play: true, update: { agent: true } })).toHaveCount(1);
+  const github = await context.newPage();
+  await expect(await panel(github, { route: 'wifi', play: false })).toHaveText(' 9.9.9: tap to update');
 });
 
 test('a pinned panel and an APK the computer is still fetching say what to do', async ({ page }) => {

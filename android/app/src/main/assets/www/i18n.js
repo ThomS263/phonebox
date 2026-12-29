@@ -15435,34 +15435,66 @@
   }
 
   const MEDIA_REMOTE_CATALOG = {
-    tr: ["Medya kaynaklarını göster", "Widget başlığını gizle"],
-    de: ["Medienquellen anzeigen", "Widget-Titel ausblenden"],
-    fr: ["Afficher les sources multimédias", "Masquer le titre du widget"],
-    es: ["Mostrar las fuentes multimedia", "Ocultar el título del widget"],
-    it: ["Mostra le sorgenti multimediali", "Nascondi il titolo del widget"],
-    pt: ["Mostrar fontes multimédia", "Ocultar o título do widget"],
-    "pt-BR": ["Mostrar fontes de mídia", "Ocultar o título do widget"],
-    ro: ["Afișează sursele media", "Ascunde titlul widgetului"],
-    nl: ["Mediabronnen tonen", "Widgettitel verbergen"],
-    pl: ["Pokaż źródła multimediów", "Ukryj tytuł widżetu"],
-    ru: ["Показывать источники медиа", "Скрывать заголовок виджета"],
-    el: ["Εμφάνιση πηγών πολυμέσων", "Απόκρυψη τίτλου γραφικού στοιχείου"],
-    vi: ["Hiện nguồn phương tiện", "Ẩn tiêu đề tiện ích"],
-    zh: ["显示媒体来源", "隐藏小组件标题"],
-    ja: ["メディアソースを表示", "ウィジェットのタイトルを非表示"],
-    ko: ["미디어 소스 표시", "위젯 제목 숨기기"],
-    id: ["Tampilkan sumber media", "Sembunyikan judul widget"],
-    th: ["แสดงแหล่งสื่อ", "ซ่อนชื่อวิดเจ็ต"],
-    uk: ["Показувати джерела медіа", "Приховувати заголовок віджета"],
-    hi: ["मीडिया स्रोत दिखाएँ", "विजेट का शीर्षक छिपाएँ"],
-    cs: ["Zobrazit zdroje médií", "Skrýt název widgetu"],
-    ar: ["إظهار مصادر الوسائط", "إخفاء عنوان الأداة"],
-    fa: ["نمایش منابع رسانه", "پنهان کردن عنوان ویجت"],
-    "zh-Hant": ["顯示媒體來源", "隱藏小工具標題"],
+    tr: ["Medya kaynaklarını göster", "Widget başlığını gizle", "Kapak görselini göster (internete bağlanabilir)"],
+    de: ["Medienquellen anzeigen", "Widget-Titel ausblenden", "Cover anzeigen (kann auf das Internet zugreifen)"],
+    fr: ["Afficher les sources multimédias", "Masquer le titre du widget", "Afficher la pochette (peut accéder à Internet)"],
+    es: ["Mostrar las fuentes multimedia", "Ocultar el título del widget", "Mostrar carátula (puede conectarse a Internet)"],
+    it: ["Mostra le sorgenti multimediali", "Nascondi il titolo del widget", "Mostra copertina (può accedere a Internet)"],
+    pt: ["Mostrar fontes multimédia", "Ocultar o título do widget", "Mostrar capa (pode aceder à Internet)"],
+    "pt-BR": ["Mostrar fontes de mídia", "Ocultar o título do widget", "Mostrar capa (pode acessar a internet)"],
+    ro: ["Afișează sursele media", "Ascunde titlul widgetului", "Afișează coperta (se poate conecta la internet)"],
+    nl: ["Mediabronnen tonen", "Widgettitel verbergen", "Albumhoes tonen (kan verbinding maken met internet)"],
+    pl: ["Pokaż źródła multimediów", "Ukryj tytuł widżetu", "Pokaż okładkę (może łączyć się z internetem)"],
+    ru: ["Показывать источники медиа", "Скрывать заголовок виджета", "Показывать обложку (возможен доступ к интернету)"],
+    el: ["Εμφάνιση πηγών πολυμέσων", "Απόκρυψη τίτλου γραφικού στοιχείου", "Εμφάνιση εξωφύλλου (ενδέχεται να συνδεθεί στο διαδίκτυο)"],
+    vi: ["Hiện nguồn phương tiện", "Ẩn tiêu đề tiện ích", "Hiện ảnh bìa (có thể truy cập Internet)"],
+    zh: ["显示媒体来源", "隐藏小组件标题", "显示封面（可能会联网）"],
+    ja: ["メディアソースを表示", "ウィジェットのタイトルを非表示", "カバー画像を表示（インターネットに接続する場合があります）"],
+    ko: ["미디어 소스 표시", "위젯 제목 숨기기", "커버 이미지 표시(인터넷에 연결될 수 있음)"],
+    id: ["Tampilkan sumber media", "Sembunyikan judul widget", "Tampilkan sampul (dapat mengakses internet)"],
+    th: ["แสดงแหล่งสื่อ", "ซ่อนชื่อวิดเจ็ต", "แสดงภาพปก (อาจเชื่อมต่ออินเทอร์เน็ต)"],
+    uk: ["Показувати джерела медіа", "Приховувати заголовок віджета", "Показувати обкладинку (можливий доступ до інтернету)"],
+    hi: ["मीडिया स्रोत दिखाएँ", "विजेट का शीर्षक छिपाएँ", "कवर दिखाएँ (इंटरनेट से कनेक्ट हो सकता है)"],
+    cs: ["Zobrazit zdroje médií", "Skrýt název widgetu", "Zobrazit obal (může se připojit k internetu)"],
+    ar: ["إظهار مصادر الوسائط", "إخفاء عنوان الأداة", "عرض صورة الغلاف (قد يتصل بالإنترنت)"],
+    fa: ["نمایش منابع رسانه", "پنهان کردن عنوان ویجت", "نمایش تصویر جلد (ممکن است به اینترنت وصل شود)"],
+    "zh-Hant": ["顯示媒體來源", "隱藏小工具標題", "顯示封面（可能會連線至網際網路）"],
   };
-  for (const [lang, [showSources, hideTitle]] of Object.entries(MEDIA_REMOTE_CATALOG)) {
+  for (const [lang, [showSources, hideTitle, showArtwork]] of Object.entries(MEDIA_REMOTE_CATALOG)) {
     if (!CATALOG[lang]) CATALOG[lang] = {};
-    Object.assign(CATALOG[lang], { 'Show media sources': showSources, 'Hide widget title': hideTitle });
+    Object.assign(CATALOG[lang], { 'Show media sources': showSources, 'Hide widget title': hideTitle,
+      'Show artwork (may go online)': showArtwork });
+  }
+
+  const CHART_CUSTOM_COLOR_CATALOG = {
+    tr: "Özel renk kullan",
+    de: "Eigene Farbe verwenden",
+    fr: "Utiliser une couleur personnalisée",
+    es: "Usar un color personalizado",
+    it: "Usa un colore personalizzato",
+    pt: "Usar uma cor personalizada",
+    "pt-BR": "Usar uma cor personalizada",
+    ro: "Folosește o culoare personalizată",
+    nl: "Aangepaste kleur gebruiken",
+    pl: "Użyj własnego koloru",
+    ru: "Использовать свой цвет",
+    el: "Χρήση προσαρμοσμένου χρώματος",
+    vi: "Dùng màu tùy chỉnh",
+    zh: "使用自定义颜色",
+    ja: "カスタムカラーを使用",
+    ko: "사용자 지정 색상 사용",
+    id: "Gunakan warna khusus",
+    th: "ใช้สีที่กำหนดเอง",
+    uk: "Використовувати власний колір",
+    hi: "कस्टम रंग उपयोग करें",
+    cs: "Použít vlastní barvu",
+    ar: "استخدام لون مخصص",
+    fa: "استفاده از رنگ دلخواه",
+    "zh-Hant": "使用自訂顏色",
+  };
+  for (const [lang, customColor] of Object.entries(CHART_CUSTOM_COLOR_CATALOG)) {
+    if (!CATALOG[lang]) CATALOG[lang] = {};
+    CATALOG[lang]['Use a custom colour'] = customColor;
   }
 
   const AGENDA_COUNTDOWN_CATALOG = {
@@ -18536,6 +18568,39 @@
   for (const [lang, hint] of Object.entries(clineHint)) {
     STRINGS[lang] = Object.assign(STRINGS[lang] || {}, { 's.quotas.clineHint': hint });
     CATALOG[lang] = Object.assign(CATALOG[lang] || {}, { Cline: 'Cline' });
+  }
+
+  // The Synced lyrics and Now playing widgets: also search in Traditional Chinese when the Simplified searches miss
+  const TRADITIONAL_LYRICS_CATALOG = {
+    tr: "Hiçbir şey bulunamadığında Geleneksel Çinceyi de dene (Geleneksel başlık ve sanatçıyı LRCLIB'e gönderir)",
+    de: "Traditionelles Chinesisch versuchen, wenn nichts gefunden wird (sendet den traditionellen Titel und Künstler an LRCLIB)",
+    fr: "Essayer le chinois traditionnel quand rien n’est trouvé (envoie le titre et l’artiste en chinois traditionnel à LRCLIB)",
+    es: "Probar chino tradicional cuando no se encuentre nada (envía el título y el artista en chino tradicional a LRCLIB)",
+    it: "Prova il cinese tradizionale quando non si trova nulla (invia titolo e artista in cinese tradizionale a LRCLIB)",
+    pt: "Tentar chinês tradicional quando nada for encontrado (envia o título e o artista em chinês tradicional para o LRCLIB)",
+    "pt-BR": "Tentar chinês tradicional quando nada for encontrado (envia o título e o artista em chinês tradicional para o LRCLIB)",
+    ro: "Încearcă chineza tradițională când nu se găsește nimic (trimite titlul și artistul în chineză tradițională către LRCLIB)",
+    nl: "Traditioneel Chinees proberen als niets wordt gevonden (stuurt de traditionele titel en artiest naar LRCLIB)",
+    pl: "Wypróbuj chiński tradycyjny, gdy nic nie zostanie znalezione (wysyła tradycyjny tytuł i wykonawcę do LRCLIB)",
+    ru: "Пробовать традиционный китайский, если ничего не найдено (отправляет название и исполнителя на традиционном китайском в LRCLIB)",
+    el: "Δοκίμασε παραδοσιακά κινεζικά όταν δεν βρεθεί τίποτα (στέλνει τον τίτλο και τον καλλιτέχνη στα παραδοσιακά κινεζικά στο LRCLIB)",
+    vi: "Thử tiếng Trung phồn thể khi không tìm thấy gì (gửi tên bài và nghệ sĩ bằng tiếng Trung phồn thể đến LRCLIB)",
+    zh: "未找到时尝试繁体中文（向 LRCLIB 发送繁体曲名和艺术家）",
+    ja: "見つからないときに繁体字中国語も試す（繁体字の曲名とアーティストを LRCLIB に送信）",
+    ko: "찾지 못하면 번체 중국어도 시도 (번체 제목과 아티스트를 LRCLIB에 보냄)",
+    id: "Coba bahasa Tionghoa Tradisional jika tidak ditemukan (mengirim judul dan artis Tradisional ke LRCLIB)",
+    th: "ลองภาษาจีนตัวเต็มเมื่อไม่พบผลลัพธ์ (ส่งชื่อเพลงและศิลปินแบบตัวเต็มไปยัง LRCLIB)",
+    uk: "Спробувати традиційну китайську, якщо нічого не знайдено (надсилає назву й виконавця традиційною китайською до LRCLIB)",
+    hi: "कुछ न मिलने पर पारंपरिक चीनी भी आज़माएँ (पारंपरिक शीर्षक और कलाकार LRCLIB को भेजता है)",
+    cs: "Když se nic nenajde, zkusit tradiční čínštinu (odešle tradiční název a interpreta do LRCLIB)",
+    ar: "جرّب الصينية التقليدية عند عدم العثور على شيء (يرسل العنوان والفنان بالصينية التقليدية إلى LRCLIB)",
+    fa: "اگر چیزی پیدا نشد، چینی سنتی را هم امتحان کن (عنوان و هنرمند به چینی سنتی به LRCLIB فرستاده می‌شود)",
+    "zh-Hant": "找不到時嘗試繁體中文（將繁體歌名與藝人傳送給 LRCLIB）",
+  };
+  for (const [lang, label] of Object.entries(TRADITIONAL_LYRICS_CATALOG)) {
+    CATALOG[lang] = Object.assign(CATALOG[lang] || {}, {
+      "Try Traditional Chinese when nothing is found (sends the Traditional title and artist to LRCLIB)": label,
+    });
   }
 
   window.PhoneBoxI18n = Object.freeze({

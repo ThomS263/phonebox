@@ -12,7 +12,7 @@ This document tracks implementation and evidence; a catalog entry or demo is not
 | Music | Player selection, transport, seek, shuffle/repeat, playlists, queue/favorites, soundboard, sleep timer | Implemented; Spotify PKCE, disconnect, rate-limit and URI tests pass; actual Spotify account connection remains user setup |
 | Application controls | Running application dock, keys, macros, window layouts, desktops, projects/folders, snippets, presentations | Implemented with computer-configured bindings; foreground/window/presentation actions need the corresponding running application |
 | Display / system | Brightness, display profiles, power plans, work/focus profiles, lock/display off, sleep/hibernate/restart/shutdown | Implemented; destructive power actions require opt-in and a single-use hold nonce; power and display mutations not executed during active work |
-| OBS | Input mixer, scenes, source visibility, recording/streaming, replay buffer, transitions, virtual camera | Implemented; WebSocket fixture verifies native protocol requests and resource validation; browser mute interaction passes |
+| OBS | Input mixer (optionally only the named sources, in the order given; empty shows all, and hiding one changes nothing in OBS), scenes, source visibility, recording/streaming, replay buffer, transitions, virtual camera | Implemented; WebSocket fixture verifies native protocol requests and resource validation; browser mute interaction passes |
 | Meetings | Meeting shortcuts, Discord shortcuts, microphone/camera indicators, meeting profiles/timers | Implemented; timer persistence browser test passes; app shortcuts require user-specific bindings |
 | Development / automation | Build/test tasks, dev servers, services, Docker, GitHub workflows, scripts, Home Assistant scenes | Implemented, reusing existing Docker/HA widgets; owned-process stop test preserves unrelated processes; workflow dispatch and service mutations require configured targets |
 | Advanced audio / protocols | Application routing, external mixer, MIDI, OSC, PC-audio listening on the phone | Implemented with explicit dependencies/opt-ins; MIDI/OSC encoding tested; external hardware, Voicemeeter and listening playback require separate live validation |
@@ -57,9 +57,21 @@ preview data and catalog entries do not replace those checks.
 In the Media remote widget options, turn on **Hide widget title** to make more room for the track and playback controls.
 With no source selected, the remote follows the session that is playing, and stays on it when it is paused. A manually selected source takes precedence while available. A pinned remote stays on its player.
 
+Turn on **Playback position** in Media remote to see progress for tracks with a known duration.
+Drag the slider or use the arrow keys to seek in five-second steps when the player allows it.
+Narrow widgets omit the times and very short widgets
+keep the playback buttons in place of the bar.
+
 Turn on **Show media sources** in the Media remote widget options to put a source picker in its header.
 It shares the standalone **Media sources** selection. Tapping a badge selects a player. Playback continues in its current state. The picker hides for a pinned player or when fewer than two players are available.
 The Control Deck lists only one current player on Linux and macOS, so the picker currently appears only on Windows.
+The picker uses the installed application's icon when Windows can match the source. Its initial stays visible
+while the icon loads or if no icon is available.
+
+Turn on **Show artwork (may go online)** in Media remote to put the selected player's cover beside the track.
+It is off by default. On Windows the player's thumbnail provider may go online when asked for a cover.
+On Linux and macOS the remote reuses the current player's artwork from Now playing.
+Small remotes and tracks without a cover keep the text and controls.
 
 Audio profiles capture endpoint volumes/mutes, per-application volumes/mutes and all Windows default-device roles.
 Application levels match active application names rather than temporary session IDs; closed applications are skipped.
@@ -80,6 +92,7 @@ refuses the mute is retried and closed to push-to-talk until the mute lands. The
 (Settings › OBS) but not the OBS widget's control option. A physical webcam is not touched: turning one off on
 Windows takes admin rights or disabling its driver. The phone shows what happened to each part, and says
 **Camera not turned off** when OBS is not connected or did not stop the virtual camera.
+With **Hold to activate** on (off by default), both act only after a short hold, so a stray tap mutes nothing.
 
 The music sleep timer fades matching application sessions over its final thirty seconds, pauses the selected player,
 then restores volume. A manual volume adjustment takes ownership away from the fade. Players without a matching
