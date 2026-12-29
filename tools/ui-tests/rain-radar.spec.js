@@ -29,6 +29,8 @@ test('the newest frame comes first, the place is in the middle, and only the two
   expect(net.tiles).toHaveLength(12);
   expect(other).toEqual([]);
   await expect(page.getByRole('link', { name: '© RainViewer' })).toHaveAttribute('href', 'https://www.rainviewer.com/');
+  // both rings are inside the window here (Tallinn, 59° north) too
+  expect(await page.locator('.rr-ring').evaluateAll((l) => l.map((c) => +c.getAttribute('r')).every((r) => r > 10 && r < 126))).toBe(true);
   // the tiles cover the whole round window, wherever the place lies in them
   const covered = await page.evaluate(() => { const m = document.querySelector('.rr-map').getBoundingClientRect(), t = document.querySelector('.rr-tiles').getBoundingClientRect();
     return [t.left <= m.left + 2, t.top <= m.top + 2, t.right >= m.right - 2, t.bottom >= m.bottom - 2, Math.abs(m.width - m.height) < 1]; });
@@ -41,6 +43,12 @@ test('time and play go through the frames that are here', async ({ page }) => {
   await expect(page.locator('.rr-cell')).toHaveCount(4);
   await expect(time).toHaveValue('2');
   await expect(play).toBeDisabled();
+  // a frame that isn't here yet: the picture before stays, and so does its time
+  const when = page.locator('.rr-when'), newest = await when.textContent();
+  await time.fill('0');
+  await expect(when).toHaveText(newest);
+  await expect(page.locator('.rr-cell')).toHaveCount(4);
+  await time.fill('2');
   await seconds(page, 10);
   await expect.poll(() => frames(net).length).toBe(3);
   await play.click();

@@ -164,15 +164,19 @@ W.moon = {
 // RainViewer's last two hours around the configured place. Four tiles make a frame, and a frame is asked for every four
 // seconds at most, which stays far below the provider's 100 requests a minute. The place is always at least 128 pixels
 // from the edge of the four tiles' 512, so the 256 x 256 around it are shown and the place is in the middle.
-const RADAR_META_MS = 5 * 60_000, RADAR_FRAME_MS = 4000, RADAR_ZOOM = 7;
+const RADAR_META_MS = 5 * 60_000, RADAR_FRAME_MS = 4000;
 function radarView(lat, lon) {
-  const n = 2 ** RADAR_ZOOM, rad = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
+  const rad = Math.max(-85, Math.min(85, lat)) * Math.PI / 180, meters = (z) => 40075016.686 * Math.cos(rad) / (2 ** z * 256);
+  // the closest picture (the provider has 7 levels) whose 128 pixels still reach past the 100 km ring
+  let zoom = 7;
+  while (zoom > 2 && meters(zoom) * 122 < 100_000) zoom--;
+  const n = 2 ** zoom;
   const tx = (lon + 180) / 360 * n, ty = (1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 * n;
   const x0 = Math.round(tx) - 1, y0 = Math.round(ty) - 1;
   const cells = [];
   for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++)
     cells.push({ x: dx, y: dy, tile: `${(x0 + dx + n) % n}/${Math.max(0, Math.min(n - 1, y0 + dy))}` });
-  return { cells, left: (tx - x0) * 256 - 128, top: (ty - y0) * 256 - 128, metersPerPixel: 40075016.686 * Math.cos(rad) / (n * 256) };
+  return { zoom, cells, left: (tx - x0) * 256 - 128, top: (ty - y0) * 256 - 128, metersPerPixel: meters(zoom) };
 }
 
 W['rain-radar'] = {
@@ -197,7 +201,7 @@ W['rain-radar'] = {
 
     // loaded and failed go by the frame's own path: most frames of a new list are the ones already here
     const loaded = new Map(), failed = new Set();
-    let frames = [], selected = '', view = null, place = '', shown = null;
+    let frames = [], selected = '', view = null, place = '', shown = null, shownAt = 0;
     let running = 0, loadingMeta = false, loadingFrame = false, nextMetaAt = 0, nextFrameAt = 0, asked = false, alive = true;
     const active = () => pages[curPage]?.id === page.id;
     const ready = () => frames.filter((f) => loaded.has(f.path));
@@ -206,11 +210,13 @@ W['rain-radar'] = {
       const cells = loaded.get(selected);
       // the picture before stays up until the chosen one is here
       if (cells && cells !== shown) { shown = cells; tiles.replaceChildren(...cells); }
+      if (cells) shownAt = frames.find((f) => f.path === selected)?.time || shownAt;
       note.textContent = shown ? '' : !asked || (frames.length && !frames.every((f) => failed.has(f.path))) ? t('w.loading') : t('w.weatherUnavailable');
       note.hidden = !!shown;
       const at = frames.findIndex((f) => f.path === selected);
       time.max = String(Math.max(0, frames.length - 1)); time.value = String(Math.max(0, at)); time.disabled = frames.length < 2;
-      setText(when, at >= 0 ? fmtHM(new Date(frames[at].time * 1000)) : '');
+      time.style.setProperty('--p', frames.length > 1 ? Math.max(0, at) / (frames.length - 1) * 100 + '%' : '0%');
+      setText(when, shown && shownAt ? fmtHM(new Date(shownAt * 1000)) : ''); // of the picture that is up, not of one still loading
       time.setAttribute('aria-valuetext', when.textContent);
       play.disabled = ready().length < 2;
     };
@@ -219,7 +225,7 @@ W['rain-radar'] = {
       setText(title.lastChild, p.city);
       if (key === place) return;
       place = key; view = radarView(p.lat, p.lon);
-      loaded.clear(); failed.clear(); shown = null; tiles.replaceChildren();
+      stop(); loaded.clear(); failed.clear(); shown = null; tiles.replaceChildren();
       tiles.style.left = `${-view.left / 2.56}%`; tiles.style.top = `${-view.top / 2.56}%`;
       for (const { km, el } of rings) el.setAttribute('r', String(km * 1000 / view.metersPerPixel));
       nextFrameAt = 0;
@@ -231,14 +237,17 @@ W['rain-radar'] = {
       if (map.style.width !== side) map.style.width = map.style.height = side;
     };
     const image = (url) => new Promise((resolve, reject) => {
-      const img = new Image(); img.alt = ''; img.onload = () => resolve(img); img.onerror = () => reject(new Error('no tile')); img.src = url;
+      const img = new Image(); img.alt = '';
+      const late = setTimeout(() => { img.src = ''; reject(new Error('timeout')); }, 15_000);
+      img.onload = () => { clearTimeout(late); resolve(img); }; img.onerror = () => { clearTimeout(late); reject(new Error('no tile')); };
+      img.src = url;
     });
     const loadFrame = async (path, now) => {
       loadingFrame = true; nextFrameAt = now + RADAR_FRAME_MS;
       const forPlace = place;
       try {
         const cells = await Promise.all(view.cells.map(async ({ x, y, tile }) => {
-          const img = await image(`https://tilecache.rainviewer.com${path}/256/${RADAR_ZOOM}/${tile}/2/1_1.png`);
+          const img = await image(`https://tilecache.rainviewer.com${path}/256/${view.zoom}/${tile}/2/1_1.png`);
           img.className = 'rr-cell'; img.style.left = x * 50 + '%'; img.style.top = y * 50 + '%';
           return img;
         }));
@@ -249,8 +258,9 @@ W['rain-radar'] = {
     };
     const loadMeta = async (now) => {
       loadingMeta = true; nextMetaAt = now + RADAR_META_MS;
+      const ctl = new AbortController(), late = setTimeout(() => ctl.abort(), 10_000);
       try {
-        const response = await safeFetch('https://api.rainviewer.com/public/weather-maps.json');
+        const response = await safeFetch('https://api.rainviewer.com/public/weather-maps.json', { signal: ctl.signal });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const past = (await response.json()).radar?.past;
         const list = (Array.isArray(past) ? past : [])
@@ -264,6 +274,7 @@ W['rain-radar'] = {
         failed.clear();
         if (newest || !kept.has(selected)) selected = list[list.length - 1].path;
       } catch (_) { /* the frames that are here stay; asked again in five minutes */ }
+      clearTimeout(late);
       asked = true; loadingMeta = false;
       if (alive) render();
     };
@@ -273,8 +284,8 @@ W['rain-radar'] = {
       if (ready().length < 2) return;
       play.replaceChildren(icon('pause')); play.setAttribute('aria-pressed', 'true');
       running = setInterval(() => {
-        if (!active()) { stop(); return; }
         const list = ready();
+        if (!active() || list.length < 2) { stop(); return; }
         selected = list[(list.findIndex((f) => f.path === selected) + 1) % list.length].path;
         render();
       }, 700);
