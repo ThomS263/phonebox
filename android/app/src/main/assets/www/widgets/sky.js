@@ -1,4 +1,4 @@
-import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, t, tick, tp, tpv, safeFetch, radarLocation, pages, curPage } from '../main.js';
+import { $, D, DEFAULT_CFG, LOCALE, cfg, fmtDur, fmtHM, h, en, t, tick, tp, tpv, safeFetch, radarLocation, pages, curPage, icon, setText } from '../main.js';
 import { W } from '../registry.js';
 import { cached, every, fresh } from './helpers.js';
 
@@ -161,134 +161,137 @@ W.moon = {
   },
 };
 
-// RainViewer's last two hours around the configured place. Four radar tiles are fetched per frame,
-// sequentially spaced to stay comfortably below the provider's 100-requests-per-minute limit.
+// RainViewer's last two hours around the configured place. Four tiles make a frame, and a frame is asked for every four
+// seconds at most, which stays far below the provider's 100 requests a minute. The place is always at least 128 pixels
+// from the edge of the four tiles' 512, so the 256 x 256 around it are shown and the place is in the middle.
+const RADAR_META_MS = 5 * 60_000, RADAR_FRAME_MS = 4000, RADAR_ZOOM = 7;
+function radarView(lat, lon) {
+  const n = 2 ** RADAR_ZOOM, rad = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
+  const tx = (lon + 180) / 360 * n, ty = (1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2 * n;
+  const x0 = Math.round(tx) - 1, y0 = Math.round(ty) - 1;
+  const cells = [];
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++)
+    cells.push({ x: dx, y: dy, tile: `${(x0 + dx + n) % n}/${Math.max(0, Math.min(n - 1, y0 + dy))}` });
+  return { cells, left: (tx - x0) * 256 - 128, top: (ty - y0) * 256 - 128, metersPerPixel: 40075016.686 * Math.cos(rad) / (n * 256) };
+}
+
 W['rain-radar'] = {
   needs: ['tick'],
   create(box, { page }) {
-    box.classList.add('rain-radar');
+    const svg = (tag, cls) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); e.setAttribute('class', cls); return e; };
     const title = h('div', 'w-title', t('w.radar.title'), h('span', 'w-sub', ''));
-    const map = h('div', 'rr-map');
-    const tiles = h('div', 'rr-tiles');
-    const marks = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    marks.setAttribute('class', 'rr-marks'); marks.setAttribute('viewBox', '0 0 512 512'); marks.setAttribute('aria-hidden', 'true');
-    const ring1 = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    const ring2 = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    ring1.setAttribute('class', 'rr-ring'); ring2.setAttribute('class', 'rr-ring'); dot.setAttribute('class', 'rr-dot');
-    marks.append(ring2, ring1, dot); map.append(tiles, marks);
-    const controls = h('div', 'rr-controls');
-    const play = h('button', 'rr-play', tp('Play'));
+    const tiles = h('div', 'rr-tiles'), note = h('div', 'rr-empty');
+    const marks = svg('svg', 'rr-marks'); marks.setAttribute('viewBox', '0 0 256 256'); marks.setAttribute('aria-hidden', 'true');
+    const rings = [50, 100].map((km) => ({ km, el: svg('circle', 'rr-ring') })), dot = svg('circle', 'rr-dot');
+    for (const c of [...rings.map((r) => r.el), dot]) { c.setAttribute('cx', '128'); c.setAttribute('cy', '128'); }
+    dot.setAttribute('r', '4');
+    marks.append(...rings.map((r) => r.el), dot);
+    const map = h('div', 'rr-map', tiles, marks, note);
+    const play = h('button', 'rr-play', icon('play')); play.type = 'button';
+    play.setAttribute('aria-label', tp('Play or pause')); play.setAttribute('aria-pressed', 'false');
     const time = h('input', 'rr-time'); time.type = 'range'; time.min = '0'; time.max = '0'; time.value = '0'; time.setAttribute('aria-label', t('w.radar.time'));
+    const when = h('span', 'rr-when', '');
     const attribution = h('a', 'rr-attribution', '© RainViewer');
     attribution.href = 'https://www.rainviewer.com/'; attribution.target = '_blank'; attribution.rel = 'noopener noreferrer';
-    controls.append(play, time, attribution); box.append(title, map, controls);
-    const loaded = new Map(), attempted = new Set(), queued = new Set();
-    let frames = [], queue = [], selected = -1, running = false, timer = 0;
-    let loadingMeta = false, loadingFrame = false, metaAt = -Infinity, nextMetaAt = 0, nextFrameAt = 0;
-    let locationKey = '';
+    box.append(title, map, h('div', 'rr-controls', play, time, when, attribution));
+
+    // loaded and failed go by the frame's own path: most frames of a new list are the ones already here
+    const loaded = new Map(), failed = new Set();
+    let frames = [], selected = '', view = null, place = '', shown = null;
+    let running = 0, loadingMeta = false, loadingFrame = false, nextMetaAt = 0, nextFrameAt = 0, asked = false, alive = true;
     const active = () => pages[curPage]?.id === page.id;
-    const tileCoordinate = (lat, lon) => {
-      const z = 7, n = 2 ** z, tx = (lon + 180) / 360 * n;
-      const radians = lat * Math.PI / 180;
-      const ty = (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * n;
-      // Pick a 2×2 square that puts the selected place near its centre, including across tile edges.
-      const x0 = Math.floor(tx - (tx % 1 < 0.5 ? 1 : 0));
-      const y0 = Math.floor(ty - (ty % 1 < 0.5 ? 1 : 0));
-      return { z, n, x0, y0, x: (tx - x0) * 256, y: (ty - y0) * 256, mpp: 40075016.686 * Math.cos(radians) / (n * 256) };
-    };
+    const ready = () => frames.filter((f) => loaded.has(f.path));
+
     const render = () => {
-      const place = radarLocation(), coord = tileCoordinate(place.lat, place.lon);
-      locationKey = `${place.lat},${place.lon}`; title.lastChild.textContent = place.city;
-      const cx = coord.x, cy = coord.y;
-      for (const [ring, km] of [[ring1, 50], [ring2, 100]]) {
-        ring.setAttribute('cx', String(cx)); ring.setAttribute('cy', String(cy));
-        ring.setAttribute('r', String(km * 1000 / coord.mpp));
-      }
-      dot.setAttribute('cx', String(cx)); dot.setAttribute('cy', String(cy));
-      const images = loaded.get(selected);
-      tiles.replaceChildren();
-      if (images) tiles.append(...images.map(({ x, y, image }) => {
-        const cell = h('div', 'rr-cell'); cell.style.gridColumn = String(x + 1); cell.style.gridRow = String(y + 1);
-        cell.append(image); return cell;
-      }));
-      else if (frames.length && attempted.has(selected)) tiles.append(h('div', 'rr-empty', t('w.weatherUnavailable')));
-      else if (!frames.length && Number.isFinite(metaAt) && metaAt > 0) tiles.append(h('div', 'rr-empty', t('w.weatherUnavailable')));
-      else if (frames.length) tiles.append(h('div', 'rr-empty', t('w.loading')));
-      const ready = [...loaded.keys()].sort((a, b) => a - b);
-      play.disabled = ready.length < 2;
-      time.max = String(Math.max(0, frames.length - 1));
-      time.value = String(Math.max(0, selected));
+      const cells = loaded.get(selected);
+      // the picture before stays up until the chosen one is here
+      if (cells && cells !== shown) { shown = cells; tiles.replaceChildren(...cells); }
+      note.textContent = shown ? '' : !asked || (frames.length && !frames.every((f) => failed.has(f.path))) ? t('w.loading') : t('w.weatherUnavailable');
+      note.hidden = !!shown;
+      const at = frames.findIndex((f) => f.path === selected);
+      time.max = String(Math.max(0, frames.length - 1)); time.value = String(Math.max(0, at)); time.disabled = frames.length < 2;
+      setText(when, at >= 0 ? fmtHM(new Date(frames[at].time * 1000)) : '');
+      time.setAttribute('aria-valuetext', when.textContent);
+      play.disabled = ready().length < 2;
+    };
+    const follow = () => {
+      const p = radarLocation(), key = `${p.lat},${p.lon}`;
+      setText(title.lastChild, p.city);
+      if (key === place) return;
+      place = key; view = radarView(p.lat, p.lon);
+      loaded.clear(); failed.clear(); shown = null; tiles.replaceChildren();
+      tiles.style.left = `${-view.left / 2.56}%`; tiles.style.top = `${-view.top / 2.56}%`;
+      for (const { km, el } of rings) el.setAttribute('r', String(km * 1000 / view.metersPerPixel));
+      nextFrameAt = 0;
+      render();
+    };
+    // as large a circle as the card has room for: an old web view knows neither aspect-ratio nor cqh
+    const fit = () => {
+      const side = Math.max(60, Math.min(box.clientWidth - 24, box.clientHeight - 84)) + 'px';
+      if (map.style.width !== side) map.style.width = map.style.height = side;
     };
     const image = (url) => new Promise((resolve, reject) => {
-      const img = new Image(); img.onload = () => resolve(img); img.onerror = () => reject(new Error('Tile unavailable')); img.src = url;
+      const img = new Image(); img.alt = ''; img.onload = () => resolve(img); img.onerror = () => reject(new Error('no tile')); img.src = url;
     });
-    const loadFrame = async (index, now) => {
-      const frame = frames[index]; if (!frame || attempted.has(index) || loaded.has(index) || loadingFrame) return;
-      loadingFrame = true; attempted.add(index); nextFrameAt = now + 4000;
+    const loadFrame = async (path, now) => {
+      loadingFrame = true; nextFrameAt = now + RADAR_FRAME_MS;
+      const forPlace = place;
       try {
-        const place = radarLocation(), placeKey = `${place.lat},${place.lon}`, c = tileCoordinate(place.lat, place.lon), cells = [];
-        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-          const x = (c.x0 + dx + c.n) % c.n, y = Math.max(0, Math.min(c.n - 1, c.y0 + dy));
-          const url = `https://tilecache.rainviewer.com${frame.path}/256/${c.z}/${x}/${y}/2/1_1.png`;
-          cells.push({ x: dx, y: dy, image: await image(url) });
-        }
-        if (`${radarLocation().lat},${radarLocation().lon}` === placeKey) loaded.set(index, cells);
-      } catch (_) { /* Keep this frame marked attempted; don't retry it on every tick. */ }
-      finally { loadingFrame = false; if (selected === index) render(); }
+        const cells = await Promise.all(view.cells.map(async ({ x, y, tile }) => {
+          const img = await image(`https://tilecache.rainviewer.com${path}/256/${RADAR_ZOOM}/${tile}/2/1_1.png`);
+          img.className = 'rr-cell'; img.style.left = x * 50 + '%'; img.style.top = y * 50 + '%';
+          return img;
+        }));
+        if (forPlace === place) loaded.set(path, cells);
+      } catch (_) { if (forPlace === place) failed.add(path); } // not asked for again with each tick
+      loadingFrame = false;
+      if (alive) render();
     };
     const loadMeta = async (now) => {
-      if (loadingMeta || now < nextMetaAt) return;
-      loadingMeta = true; metaAt = now; nextMetaAt = now + 5 * 60_000;
+      loadingMeta = true; nextMetaAt = now + RADAR_META_MS;
       try {
         const response = await safeFetch('https://api.rainviewer.com/public/weather-maps.json');
         if (!response.ok) throw new Error('HTTP ' + response.status);
-        const data = await response.json();
-        const list = (Array.isArray(data.radar?.past) ? data.radar.past : [])
-          .filter(f => Number.isInteger(f?.time) && typeof f.path === 'string' && /^\/v2\/radar\/[A-Za-z0-9]+$/.test(f.path))
+        const past = (await response.json()).radar?.past;
+        const list = (Array.isArray(past) ? past : [])
+          .filter((f) => Number.isInteger(f?.time) && typeof f.path === 'string' && /^\/v2\/radar\/[A-Za-z0-9]+$/.test(f.path))
           .sort((a, b) => a.time - b.time);
-        if (!list.length) throw new Error('No recent frames');
-        frames = list; selected = frames.length - 1;
-        queue = []; queued.clear(); attempted.clear(); loaded.clear();
-        queue.push(selected); queued.add(selected);
-        for (let i = selected - 1; i >= 0; i--) { queue.push(i); queued.add(i); }
-      } catch (_) { frames = []; selected = -1; }
-      finally { loadingMeta = false; render(); }
+        if (!list.length) throw new Error('no frames');
+        const newest = !frames.length || selected === frames[frames.length - 1].path;
+        frames = list;
+        const kept = new Set(list.map((f) => f.path));
+        for (const path of [...loaded.keys()]) if (!kept.has(path)) loaded.delete(path);
+        failed.clear();
+        if (newest || !kept.has(selected)) selected = list[list.length - 1].path;
+      } catch (_) { /* the frames that are here stay; asked again in five minutes */ }
+      asked = true; loadingMeta = false;
+      if (alive) render();
     };
-    const stop = () => { running = false; clearInterval(timer); play.textContent = tp('Play'); };
+    const stop = () => { clearInterval(running); running = 0; play.replaceChildren(icon('play')); play.setAttribute('aria-pressed', 'false'); };
     play.onclick = () => {
-      const ready = [...loaded.keys()].sort((a, b) => a - b);
       if (running) { stop(); return; }
-      if (ready.length < 2) return;
-      running = true; play.textContent = tp('Pause');
-      timer = setInterval(() => {
+      if (ready().length < 2) return;
+      play.replaceChildren(icon('pause')); play.setAttribute('aria-pressed', 'true');
+      running = setInterval(() => {
         if (!active()) { stop(); return; }
-        const shown = [...loaded.keys()].sort((a, b) => a - b);
-        const at = shown.indexOf(selected); selected = shown[(at + 1 + shown.length) % shown.length]; render();
+        const list = ready();
+        selected = list[(list.findIndex((f) => f.path === selected) + 1) % list.length].path;
+        render();
       }, 700);
     };
-    time.oninput = () => {
-      stop(); selected = Number(time.value);
-      if (!loaded.has(selected) && !attempted.has(selected)) { queue = queue.filter(index => index !== selected); queue.unshift(selected); queued.add(selected); }
-      render();
-    };
-    render();
+    time.oninput = () => { stop(); selected = frames[Number(time.value)]?.path || selected; render(); };
     return {
       update() {
-        if (!active()) return; // No metadata or tile requests for a widget on another page.
-        const place = radarLocation(), key = `${place.lat},${place.lon}`, now = Date.now();
-        if (key !== locationKey) {
-          loaded.clear(); attempted.clear(); queue = []; queued.clear();
-          if (frames.length) for (let i = frames.length - 1; i >= 0; i--) { queue.push(i); queued.add(i); }
-          nextFrameAt = now; render();
-        }
-        if (!frames.length) { void loadMeta(now); return; }
-        if (now - metaAt >= 5 * 60_000) { void loadMeta(now); return; }
-        if (!loadingFrame && now >= nextFrameAt && queue.length) {
-          const index = queue.shift(); queued.delete(index); void loadFrame(index, now);
-        }
+        fit(); follow();
+        if (!active()) return; // nothing is asked for a widget on another page
+        const now = Date.now();
+        if (!loadingMeta && now >= nextMetaAt) void loadMeta(now);
+        if (loadingFrame || now < nextFrameAt) return;
+        const wanted = (path) => path && !loaded.has(path) && !failed.has(path);
+        const next = wanted(selected) ? selected : [...frames].reverse().find((f) => wanted(f.path))?.path;
+        if (next) void loadFrame(next, now);
       },
-      destroy() { stop(); },
+      destroy() { alive = false; stop(); },
     };
   },
 };
